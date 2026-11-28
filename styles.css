@@ -573,3 +573,10 @@ body.is-racing .sound-btn { display: none; }
   .pedal { height: auto; min-height: 0; }
   .pedal small { display: none; }
 }
+
+/* Short landscape title screen: logo, tagline, play button, age line and the
+   arcade link all have to share ~390px, so the logo scales with the height. */
+@media (orientation: landscape) and (max-height: 480px) {
+  .logo { font-size: clamp(56px, 22vh, 110px); }
+  .hero { gap: 4px; padding: 8px 0; }
+}
