@@ -521,3 +521,55 @@ body.is-racing .sound-btn { display: none; }
   .stat b { font-size: 18px; }
   .result-actions { margin-top: 2px; gap: 8px; }
 }
+
+/* Landscape phones and short tablets: the stage is height-driven, so stacking the
+   pedals under the canvas starves the track. Put them in a column beside it and
+   let the frame use the whole screen width. */
+@media (orientation: landscape) and (min-width: 620px) and (max-height: 640px) {
+  :root { --pedal-w: clamp(88px, 14vw, 140px); }
+
+  .app { padding-top: 8px; padding-bottom: 8px; }
+
+  #screen-race { gap: 0; }
+  .hint { display: none; }   /* the stage height is measured off the viewport */
+
+  .stage {
+    /* the race screen holds nothing but the stage here (the hint is hidden),
+       so size it straight off the viewport instead of letting the canvas's
+       intrinsic height push the flex line past the screen */
+    width: 100%;
+    height: calc(100dvh - 16px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(var(--pedal-w), min(20vw, 180px));
+    grid-template-rows: minmax(0, 1fr);
+    gap: 8px;
+    padding: 30px 8px 8px;
+  }
+
+  /* height fills the stage; the 960/600 aspect ratio sets the width */
+  .stage canvas {
+    grid-area: 1 / 1;
+    height: 100%;
+    width: auto;
+    max-width: 100%;
+    object-fit: contain;
+    justify-self: center;
+  }
+
+  /* five world cards in a single row, so the last one stays on screen */
+  .grid-tracks { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+
+  .hud { top: 4px; left: 8px; right: 8px; gap: 6px; }
+  .pill { font-size: 10px; padding: 1px 8px; }
+  .icon-btn { width: 26px; height: 26px; font-size: 12px; }
+  .gauge { height: 10px; max-width: 110px; }
+
+  .touch-controls {
+    position: static;
+    grid-area: 1 / 2;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .pedal { height: auto; min-height: 0; }
+  .pedal small { display: none; }
+}
