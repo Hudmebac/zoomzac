@@ -262,6 +262,56 @@ body {
 .track-shape { width: 100%; height: 100%; display: block; }
 .track-card .card-sub { text-transform: none; letter-spacing: 0; font-size: 11px; text-align: center; line-height: 1.25; }
 
+.laps-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 10px;
+  margin-top: -2px;
+  font-weight: 900;
+}
+.laps-label {
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #6b7290;
+}
+.lap-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  border: 3px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--ink);
+  display: grid;
+  place-items: center;
+}
+.lap-btn:hover:not(:disabled) { background: #fff; }
+.lap-btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
+.lap-btn:disabled { opacity: 0.32; cursor: not-allowed; }
+.lap-count {
+  min-width: 3.4ch;
+  padding: 3px 10px;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  background: #fff6cf;
+  font-size: 21px;
+  font-weight: 900;
+  line-height: 1.1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 3px 0 rgba(21, 26, 48, 0.85);
+}
+.laps-note { font-size: 12px; font-weight: 700; color: #6b7290; }
+
 /* ---------------- race stage ---------------- */
 .stage {
   position: relative;
@@ -488,6 +538,7 @@ body.is-racing .sound-btn { display: none; }
 
 @media (max-width: 520px) {
   .btn-xl { padding: 14px 40px; }
+  .laps-note { flex-basis: 100%; text-align: center; }
   .hint { display: none; }
 
   .screen-head { padding-right: 46px; gap: 6px; }

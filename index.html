@@ -18,7 +18,7 @@
       <p class="tagline">Pick your racer, pick a world, and zoom to the finish line!</p>
       <div class="roster-strip" id="title-roster" aria-hidden="true"></div>
       <button class="btn btn-xl" data-go="racer">▶ Play</button>
-      <p class="ages">Ages 4–10 · 3 laps · brake for the corners and hold the speed</p>
+      <p class="ages">Ages 4–10 · choose your laps · brake for the corners, hold the speed</p>
       <a class="arcade-link" href="https://hudmebac.github.io/zanyarcadecompany/" target="_blank" rel="noopener noreferrer">← Back to the arcade</a>
     </div>
   </section>
@@ -39,6 +39,13 @@
       <button class="btn btn-ghost" data-go="racer">‹ Back</button>
       <h2>Choose a world</h2>
       <button class="btn btn-go" id="btn-track-start" disabled>Race! ⚡</button>
+    </div>
+    <div class="laps-bar" role="group" aria-labelledby="laps-label">
+      <span class="laps-label" id="laps-label">Laps</span>
+      <button class="lap-btn" type="button" id="btn-laps-down" aria-label="One lap fewer">−</button>
+      <span class="lap-count" id="lap-count" aria-live="polite">3</span>
+      <button class="lap-btn" type="button" id="btn-laps-up" aria-label="One lap more">+</button>
+      <span class="laps-note" id="laps-note">A quick race</span>
     </div>
     <div class="grid grid-tracks" id="track-grid"></div>
   </section>

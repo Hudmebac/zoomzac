@@ -41,13 +41,14 @@ bucket). To publish, upload the four files; there is no build output to produce.
 - **Gas:** hold `Space`, `↑` or `W` — or hold the green pedal on a touch screen.
 - **Brake:** hold `↓` or `S` — or the red pedal.
 - **Pause:** `Esc` or `P`.
-- Three laps against two rivals. Results show your place, total time and best lap.
+- **Laps:** choose 1–9 on the world screen (three by default). Results show your place, total time and best lap.
 
 You cannot steer — the cars are locked to their lane, like real slot cars. The
 only decision is how fast to enter each corner. The HUD bar shows your speed with
 a tick at the fastest safe speed for the corner ahead; it turns red when you are
 over it. Braking a little early is slow but safe, braking late is quick but earns
-a skid, and going well over the limit spins you out and costs you seconds.
+a skid. The car only spins if you sit well over the limit for a moment, so a
+slightly hot corner entry just scrubs speed and costs you time.
 
 ## Under the hood
 
@@ -62,9 +63,11 @@ The handling model is one number: grip. A corner of curvature `k` can be taken a
 spins. Rivals use the same physics, braking early enough to make the corner.
 
 Tuning lives in the constants at the top of `game.js` — `V_MAX`, `ACCEL`,
-`BRAKE`, `GRIP`, track width `HALF`, lane offsets `LANES`, `LAPS`, and the HUD's
-`GAUGE_WINDOW` / `GAUGE_DECEL` (which make the warning bar turn red earlier than
-the last possible braking point, so a child has time to react).
+`BRAKE`, `GRIP`, track width `HALF`, lane offsets `LANES`, the lap range
+`LAP_MIN` / `LAP_MAX`, the spin-out allowance `SPIN_OVER` / `SPIN_GRACE` and
+corner scrub `CORNER_SCRUB`, and the HUD's `GAUGE_WINDOW` / `GAUGE_DECEL` (which
+make the warning bar turn red earlier than the last possible braking point, so a
+child has time to react).
 
 To add a world, add an entry to `TRACKS` with a `shape()` built from
 `roundedPolygon(vertices, radii)`, a theme, and a blurb — the card, thumbnail,

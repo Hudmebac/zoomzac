@@ -22,7 +22,6 @@ const CY = 300;
 const HALF = 56;            // half width of the track surface
 const LANES = [-20, 0, 20];
 const CAR_SCALE = 1.22;
-const LAPS = 3;
 
 const V_MAX = 340;          // flat-out speed on a straight
 const ACCEL = 300;          // px/s^2 on the throttle
@@ -32,9 +31,11 @@ const GRIP = 240;           // lateral grip budget -> corner speed = sqrt(GRIP /
 
 /* the HUD pretends the car brakes far more gently than it can, so the bar
    turns red about a second before the corner instead of at the last moment */
-const GAUGE_WINDOW = 380;
+const GAUGE_WINDOW = 420;
 const GAUGE_DECEL = 190;
-const SPIN_OVER = 1.22;     // how far over the grip limit before the car lets go
+const SPIN_OVER = 1.6;      // how far over the grip limit before the tyres let go
+const SPIN_GRACE = 0.45;    // seconds you get to put it right before they do
+const CORNER_SCRUB = 460;   // px/s^2 a corner scrubs off when you arrive too hot
 
 /* ---------------- content ---------------- */
 const RACERS = [
@@ -77,6 +78,7 @@ const state = {
   racerIndex: 0,
   trackIndex: 0,
   soundOn: true,
+  laps: 3,
 };
 
 let race = null;
@@ -539,6 +541,7 @@ function makeCar(racer, lane, dist, isPlayer, skill) {
     spinAngle: 0,
     spins: 0,
     slip: 0,
+    over: 0,
     skidding: false,
     lap: 0,
     laps: [],
@@ -602,8 +605,10 @@ function updateCar(car, dt) {
 
   if (car.spin > 0) {
     car.spin -= dt;
-    car.spinAngle += dt * 11;
-    car.v = Math.max(0, car.v - 320 * dt);
+    car.spinAngle += dt * 8;
+    // a spin costs a moment of time, not the whole race: the car keeps rolling
+    car.v = Math.max(limitNow * 0.55, car.v - 240 * dt);
+    car.over = 0;
     car.slip = 0;
     car.skidding = false;
   } else {
@@ -626,22 +631,29 @@ function updateCar(car, dt) {
         car.skidding = true;
         if (car.isPlayer) Sound.screech();
       }
-      if (over > SPIN_OVER) {
-        car.spin = 0.7;
+      // arriving a bit hot only scrubs speed: the car has to be well over
+      // the limit, and stay there, before the back end steps out
+      if (over > SPIN_OVER) car.over += dt;
+      else car.over = Math.max(0, car.over - dt * 2);
+
+      if (car.over > SPIN_GRACE) {
+        car.spin = 0.55;
         car.spinAngle = 0;
         car.spins++;
-        car.v *= 0.5;
+        car.over = 0;
+        car.v = Math.max(limitNow * 0.55, car.v * 0.7);
         if (car.isPlayer) {
           Sound.spinOut();
-          race.shake = 10;
+          race.shake = 8;
           race.oops = 1.2;
           burst(car.dist, LANES[car.lane] + car.slip * 14, ['#c9c3b2', '#efe9d6', '#8a8574'], 12);
         }
-      } else {
-        // scrubbing tyres: lose the corner but stay on the slot
-        car.v = Math.max(limitNow * 0.9, car.v - 360 * dt);
       }
+
+      // scrubbing tyres: lose the corner but stay on the slot
+      car.v = Math.max(limitNow * 0.9, car.v - CORNER_SCRUB * dt);
     } else {
+      car.over = Math.max(0, car.over - dt * 2);
       car.slip += (0 - car.slip) * Math.min(1, dt * 4);
       car.skidding = false;
     }
@@ -675,13 +687,13 @@ function updateCar(car, dt) {
     if (car.isPlayer) {
       car.laps.push(race.time - car.lastLapAt);
       car.lastLapAt = race.time;
-      if (LAPS - lap === 1) race.finalLap = 1.8;
+      if (state.laps - lap === 1) race.finalLap = 1.8;
     }
   }
 }
 
 function checkFinish() {
-  const goal = LAPS * race.track.L;
+  const goal = state.laps * race.track.L;
   for (const car of race.cars) {
     if (!car.finishedAt && car.dist >= goal) {
       car.finishedAt = race.time;
@@ -1049,10 +1061,10 @@ function rankOf(car) {
 function updateHud() {
   if (!race) return;
   const p = race.player;
-  const lap = Math.min(LAPS, Math.max(1, Math.floor(Math.max(0, p.dist) / race.track.L) + 1));
+  const lap = Math.min(state.laps, Math.max(1, Math.floor(Math.max(0, p.dist) / race.track.L) + 1));
   const coming = safeSpeed(race.track, p.dist, GAUGE_WINDOW, GAUGE_DECEL);
 
-  hudLap.textContent = lap + '/' + LAPS;
+  hudLap.textContent = lap + '/' + state.laps;
   hudPos.textContent = ordinal(rankOf(p));
   gaugeFill.style.width = Math.round((p.v / V_MAX) * 100) + '%';
   gaugeTick.style.left = Math.round(Math.min(1, coming / V_MAX) * 100) + '%';
@@ -1133,6 +1145,35 @@ function buildRosterStrip() {
     .map((r, i) => `<span style="animation-delay:${(i * 0.13).toFixed(2)}s">${r.emoji}</span>`)
     .join('');
 }
+
+/* ---------------- laps ---------------- */
+const LAP_MIN = 1;
+const LAP_MAX = 9;
+const lapCountEl = document.getElementById('lap-count');
+const lapNoteEl = document.getElementById('laps-note');
+const lapDownBtn = document.getElementById('btn-laps-down');
+const lapUpBtn = document.getElementById('btn-laps-up');
+
+function lapNote(n) {
+  if (n === 1) return 'One flying lap';
+  if (n === 2) return 'Short and sweet';
+  if (n <= 3) return 'A quick race';
+  if (n <= 5) return 'A proper race';
+  return 'Endurance!';
+}
+
+function setLaps(n, quiet) {
+  state.laps = Math.max(LAP_MIN, Math.min(LAP_MAX, n));
+  lapCountEl.textContent = state.laps;
+  lapNoteEl.textContent = lapNote(state.laps);
+  lapDownBtn.disabled = state.laps <= LAP_MIN;
+  lapUpBtn.disabled = state.laps >= LAP_MAX;
+  hudLap.textContent = '1/' + state.laps;
+  if (!quiet) Sound.click();
+}
+
+lapDownBtn.addEventListener('click', () => setLaps(state.laps - 1));
+lapUpBtn.addEventListener('click', () => setLaps(state.laps + 1));
 
 /* ---------------- results ---------------- */
 function showResults() {
@@ -1256,4 +1297,5 @@ buildRacerGrid();
 buildTrackGrid();
 selectRacer(0, true);
 selectTrack(0, true);
+setLaps(state.laps, true);
 requestAnimationFrame(loop);
