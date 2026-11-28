@@ -29,12 +29,13 @@ const BRAKE = 660;          // px/s^2 on the brake
 const DRAG = 110;           // px/s^2 when coasting
 const GRIP = 240;           // lateral grip budget -> corner speed = sqrt(GRIP / curvature)
 
-/* the HUD pretends the car brakes far more gently than it can, so the bar
-   turns red about a second before the corner instead of at the last moment */
-const GAUGE_WINDOW = 420;
-const GAUGE_DECEL = 190;
-const SPIN_OVER = 1.6;      // how far over the grip limit before the tyres let go
-const SPIN_GRACE = 0.45;    // seconds you get to put it right before they do
+/* the HUD pretends the car brakes more gently than it can, so the bar turns red
+   before the corner instead of at the last moment. The closer this sits to
+   BRAKE the later the bar asks for the brakes, so keep it within reach. */
+const GAUGE_WINDOW = 500;
+const GAUGE_DECEL = 300;
+const SPIN_OVER = 1.75;     // how far over the grip limit before the tyres let go
+const SPIN_GRACE = 0.6;     // seconds you get to put it right before they do
 const CORNER_SCRUB = 460;   // px/s^2 a corner scrubs off when you arrive too hot
 
 /* ---------------- content ---------------- */
