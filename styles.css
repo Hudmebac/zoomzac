@@ -103,6 +103,25 @@ body {
   color: #6b7290;
 }
 
+.arcade-link {
+  display: inline-block;
+  padding: 6px 13px;
+  border: 2px solid rgba(21, 26, 48, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.62);
+  color: #46507a;
+  font-size: clamp(11px, 1.7vw, 13px);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-decoration: none;
+}
+.arcade-link:hover,
+.arcade-link:focus-visible {
+  border-color: rgba(21, 26, 48, 0.42);
+  background: #fff;
+  color: var(--ink);
+}
+
 .roster-strip {
   display: flex;
   gap: clamp(4px, 1.4vw, 12px);
