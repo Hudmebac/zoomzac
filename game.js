@@ -290,8 +290,6 @@ function generatedTrack(seed, i, rank, level) {
     name: MAP_FIRST[i % MAP_FIRST.length] + ' ' +
       MAP_LAST[Math.floor(i / MAP_FIRST.length) % MAP_LAST.length],
     pack: RANKS[rank].name + ' Pack',
-    blurb: TRACK_SIZES[size].name + ', ' + corners + ' corners, ' +
-      (rank >= 8 ? 'tight bends' : 'open sweeps'),
     // scenery changes every couple of rungs, so a rank never looks like one
     // track repeated ten times
     theme: THEME_ORDER[Math.floor(i / 2) % THEME_ORDER.length],
@@ -977,6 +975,8 @@ function findWarnings(tr) {
 function trackSvg(tr, width, height) {
   const w = width || 132;
   const h = height || 68;
+  // enough points to keep every corner, few enough to stay small in the markup
+  const stride = Math.max(1, Math.round(tr.count / 60));
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < tr.count; i++) {
     if (tr.xs[i] < minX) minX = tr.xs[i];
@@ -992,7 +992,7 @@ function trackSvg(tr, width, height) {
   const offY = pad + (boxH - (maxY - minY) * scale) / 2;
 
   let d = '';
-  for (let i = 0; i < tr.count; i += 8) {
+  for (let i = 0; i < tr.count; i += stride) {
     const x = (offX + (tr.xs[i] - minX) * scale).toFixed(1);
     const y = (offY + (tr.ys[i] - minY) * scale).toFixed(1);
     d += (i === 0 ? 'M' : 'L') + x + ',' + y;
@@ -3124,18 +3124,88 @@ function showInfoTab(id, keepScroll) {
     paintBlueprint();
     startBuild();
   }
+  if (id === 'circuits') paintAtlas();
+}
+
+/* ---------------- the circuits atlas ----------------
+   Every generated rung has its own circuit and the Circuits tab shows all of
+   them. A thumbnail only needs the centreline, so it takes the same `sizeLoop`
+   a real race uses to fill its lap band and skips the rest of the build: no
+   props, no lamps, no grip map. */
+function mapSvg(race) {
+  const pts = sizeLoop(race.track.shape, race.track.size, race.track.targetLen).pts;
+  // a 2:1 box would shrink every round circuit to a speck, so the atlas uses a
+  // box near the median circuit's own 1.5:1 and lets each map fill it
+  return trackSvg({
+    count: pts.length,
+    xs: pts.map((p) => p[0]),
+    ys: pts.map((p) => p[1]),
+    theme: THEMES[race.track.theme],
+  }, 104, 68);
+}
+
+/* a won circuit gets a tick and the one in front of the player a flag, the same
+   language the ladder in the garage uses */
+function raceMark(i) {
+  if (!career.setup) return { cls: '', chip: '' };
+  if (career.done[CAREER_RACES[i].id] === 1) {
+    return { cls: ' is-won', chip: '<span class="map-chip is-won" title="Won">\u2714</span>' };
+  }
+  if (i === rungInPlay()) {
+    return {
+      cls: ' is-here',
+      chip: '<span class="map-chip is-here" title="The circuit you are on">\u25b6</span>',
+    };
+  }
+  return { cls: '', chip: '' };
+}
+
+/* the atlas is 145 drawings, so it is made when the tab is opened rather than
+   with the page: reading the story should not pay for it */
+function paintAtlas() {
+  const box = document.getElementById('info-atlas');
+  if (!box || box.childElementCount) return;
+  const groups = [];
+  for (let rank = 0; rank < RANKS.length; rank++) {
+    const cards = [];
+    for (let i = 0; i < CAREER_RACES.length; i++) {
+      const race = CAREER_RACES[i];
+      if (race.rank !== rank || !race.track) continue;
+      const mark = raceMark(i);
+      cards.push(
+        '<article class="map-card' + mark.cls + '">' +
+          '<span class="it-art">' + mark.chip + mapSvg(race) + '</span>' +
+          '<b>' + race.track.name + '</b>' +
+          '<small>' + LEVEL_NAMES[race.level] + ' \u00b7 ' + race.laps +
+            (race.laps > 1 ? ' laps' : ' lap') + '</small>' +
+        '</article>');
+    }
+    if (!cards.length) continue;
+    groups.push(
+      '<div class="map-group">' +
+        '<div class="map-head">' +
+          '<span class="tier-dot" style="--rank:' + RANKS[rank].color + '"></span>' +
+          '<b>' + RANKS[rank].name + '</b>' +
+          '<small>' + cards.length + ' circuits \u00b7 ' +
+            TRACK_SIZES[sizeBand(rank)].name + '</small>' +
+        '</div>' +
+        '<div class="map-grid">' + cards.join('') + '</div>' +
+      '</div>');
+  }
+  box.innerHTML = groups.join('');
 }
 
 function renderInfo() {
   const body = document.getElementById('info-body');
-  const classic = TRACKS.map((t, i) =>
-    infoCard('info-track',
-      '<span class="it-art">' + BUILT[i].svg + '</span>' +
+  const classic = TRACKS.map((t, i) => {
+    const mark = raceMark(i);
+    return infoCard('info-track' + mark.cls,
+      '<span class="it-art">' + mark.chip + BUILT[i].svg + '</span>' +
       '<b>' + t.name + '</b>' +
       '<small>' + t.blurb + ' \u00b7 ' + CAREER_RACES[i].laps +
         (CAREER_RACES[i].laps > 1 ? ' laps' : ' lap') + '</small>' +
-      '<p>' + TRACK_LORE[t.id] + '</p>')
-  ).join('');
+      '<p>' + TRACK_LORE[t.id] + '</p>');
+  }).join('');
 
   const racers = RACERS.map((r, i) =>
     infoCard('info-racer',
@@ -3233,6 +3303,11 @@ function renderInfo() {
         '<div class="size-chip"><b>' + s.name + '</b><small>' +
           Math.round(s.lo) + '\u2013' + Math.round(s.hi) + ' units a lap</small></div>').join('') +
       '</div>' +
+      '<h4>The ladder atlas</h4>' +
+      '<p class="info-lead">Every rung after the five classics has its own circuit, drawn ' +
+        'from its own seed: ' + CAREER_RACES.filter((r) => r.track).length + ' maps, one per ' +
+        'rung from Bronze VI to Ascendant X. Round by round, they are all here.</p>' +
+      '<div class="map-atlas" id="info-atlas"></div>' +
     '</section>' +
 
     '<section class="info-sec info-panel" data-tab="workshop">' +

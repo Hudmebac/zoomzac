@@ -124,9 +124,10 @@ carry on or start over. **Play** is untouched — a quick race in a stock car.
   it, a banner in the garage keeps the ceremony waiting.
 - **The ZoomZac Files.** A button under *Be the Racer* opens a long read-only
   page about the world: the story of ZoomZac and the Glow Line, a back story for
-  each of the 24 racers, the five classic circuits with their own history and the
-  four track sizes, the workshop — pick any of the 24 cars and it runs its own
-  six-stage build on the bench (blueprint, chassis, engine, wheels, shell, paint
+  each of the 24 racers, the five classic circuits with their own history, the
+  four track sizes and the ladder atlas — every one of the 145 generated circuits,
+  drawn from its own centreline and grouped round by round — the workshop — pick
+  any of the 24 cars and it runs its own six-stage build on the bench (blueprint, chassis, engine, wheels, shell, paint
   finish) next to that car's blueprint, its back story and its stock top speed,
   acceleration and cornering — the spec and upgrade tables, and the fifteen tiers
   with their size,

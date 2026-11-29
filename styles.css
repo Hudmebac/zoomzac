@@ -1548,8 +1548,11 @@ body.is-racing .sound-btn { display: none; }
   line-height: 1.52;
   color: #b9cbe6;
 }
-.info-track .it-art { display: block; margin-bottom: 6px; }
-.info-track .it-art svg { display: block; width: 100%; height: auto; }
+.info-track .it-art,
+.map-card .it-art { display: block; position: relative; }
+.info-track .it-art { margin-bottom: 6px; }
+.info-track .it-art svg,
+.map-card .it-art svg { display: block; width: 100%; height: auto; }
 
 .info-sizes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .size-chip {
@@ -1929,4 +1932,78 @@ body.is-racing .sound-btn { display: none; }
   .tier-now { grid-template-columns: 1fr; gap: 9px; }
   .award-rosette { font-size: 46px; }
   .award-stats .stat { padding: 8px 6px; }
+}
+
+/* the circuits tab doubles as an atlas of every generated rung */
+.info-sec h4 {
+  margin: 22px 0 4px;
+  font-size: clamp(14px, 2vw, 16.5px);
+  letter-spacing: 0.4px;
+  color: #fff;
+  text-shadow: 0 0 16px rgba(34, 232, 255, 0.32);
+}
+.map-group { margin-top: 16px; }
+.map-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+.map-head b { font-size: 14.5px; color: #fff; }
+.map-head small {
+  color: var(--muted);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+.map-grid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+}
+.map-card {
+  background: rgba(10, 16, 34, 0.75);
+  border: 1px solid rgba(120, 190, 255, 0.14);
+  border-radius: 12px;
+  padding: 8px 9px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.map-card.is-won, .info-track.is-won { border-color: rgba(182, 255, 61, 0.35); }
+.map-card.is-here, .info-track.is-here {
+  border-color: rgba(34, 232, 255, 0.6);
+  box-shadow: 0 0 18px rgba(34, 232, 255, 0.14);
+}
+.map-chip {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  width: 19px;
+  height: 19px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--muted);
+  background: #070d1a;
+  border: 1px solid currentColor;
+}
+.map-chip.is-won { color: var(--lime); }
+.map-chip.is-here { color: var(--cyan); box-shadow: 0 0 14px rgba(34, 232, 255, 0.5); }
+.map-card b {
+  font-size: 12.5px;
+  line-height: 1.25;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+.map-card small {
+  color: var(--muted);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
 }
