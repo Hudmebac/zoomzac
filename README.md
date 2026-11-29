@@ -38,7 +38,7 @@ bucket). To publish, upload the four files; there is no build output to produce.
 | `index.html` | All seven screens as plain markup — title, racer select, world select, the track builder, the garage, the race stage (canvas, HUD, pedal, hint) and the results card — plus the viewport meta and the favicon link. |
 | `styles.css` | Every pixel of styling: the neon night-arcade palette (black cabinet, glowing rails, chrome lettering), the builder board, the framed race console, HUD pills, speed gauge, pedals, results card, and the responsive rules for small and short screens. |
 | `game.js` | The game itself. Track construction from track pieces, the builder, the neon scene painter, the racer car painter, the slot-car physics model, rival AI, the car-following camera, the career garage (gold, cars, tuning, the cup), canvas rendering, HUD updates, Web Audio sound effects, and the wiring between screens and buttons. |
-| `favicon.ico` | The tab icon: an ink badge with the logo's yellow/orange split and a lightning bolt, in 7 sizes from 16 to 256 px. |
+| `favicon.ico` | The tab icon: the logo's **Z** in its yellow-to-pink sweep, keylined in ink and glowing on a rounded navy badge, in 7 sizes from 16 to 256 px so the tab, the bookmark bar and a pinned tile each get a clean drawing. |
 
 ## How to play
 
@@ -70,15 +70,26 @@ carry on or start over. **Play** is untouched — a quick race in a stock car.
   Champion, Legend, Mythic and Ascendant — 150 races in all. A rank strip above
   the ladder jumps between them; each rank shows how many of its ten you have
   won. One rung unlocks the next as you **win** it: second or third keeps it
-  locked, and a win puts *Next race* on the results card. Finishing a race a few
-  times also opens the next one, so nobody gets stuck: two tries on the opener,
-  three on every rung after it, and the row counts them down for you.
+  locked, and a win puts *Next race* on the results card. There is no
+  finishing-times fallback — a lost race pays its purse, keeps the rung locked
+  and points at the tuning bench with the price of the next step, and re-racing
+  the rung you are on is how you earn the gold for it. A locked row says which
+  rung it is waiting on.
 - **The circuits.** Bronze opens on the five hand-built tracks (Speedway Oval,
   Roundabout, Paperclip Park, Twin Bend and Lagoon Loop, 1 to 3 laps). Every rung
-  after that gets its own generated layout, named and built from its seed, so the
-  150 rungs are 145 different maps rather than the same five. Each rank adds a
-  corner and tightens the radii, so a rank is a fresh set of shapes and the last
-  ranks are thirteen-corner puzzle tracks.
+  after that gets its own generated layout — its own rotation, squash, corner
+  count and bends — so the 145 later rungs are 145 different maps, and the
+  scenery changes every couple of rungs rather than once a rank. They come in
+  four sizes as the career climbs: **Small** through Silver, **Medium** through
+  Emerald, **Large** through Diamond and **Huge** from Master up, each over 2 or
+  3 laps, and the ladder row shows the size and the lap count. A size is a lap *length*, not
+  just a scale, and the bands do not overlap: a Small lap is 760–980 units, a
+  Medium 1000–1220, a Large 1260–1480 and a Huge 1520–1880, so every Large really
+  is longer than every Medium. Each circuit picks its own length inside its band,
+  and the ribbon narrows on the shorter loops so a tight track still reads at
+  speed. Each rank adds
+  corners and tightens the bends, so the top ranks are thirteen-corner tracks
+  that punish a lift too late.
 - **Tournaments.** The Neon Cup (3 races, unlocked after 10 career races) and
   the Grand Prix (3 races, unlocked after 40) score 10 / 6 / 4 points a round,
   and 22 of 30 wins the cup. The Neon Cup pays 50 gold and the Grand Prix 100,
@@ -106,6 +117,24 @@ carry on or start over. **Play** is untouched — a quick race in a stock car.
 - **Your cars and the shop.** *Your cars* shows what you own — tap one to fit it.
   The *Shop* below lists everything else with its price, greyed out until you can
   afford it; buying a car fits it straight away.
+- **Tier ceremonies.** Win all ten rungs of a rank and the tier is complete: an
+  award ceremony pays a trophy bonus (40 gold, plus 20 for every tier above
+  Bronze) and its button drops you straight into the first rung of the next
+  tier. The bonus is paid once; if you leave the results card without watching
+  it, a banner in the garage keeps the ceremony waiting.
+- **The ZoomZac Files.** A button under *Be the Racer* opens a long read-only
+  page about the world: the story of ZoomZac and the Glow Line, a back story for
+  each of the 24 racers, the five classic circuits with their own history and the
+  four track sizes, the workshop — pick any of the 24 cars and it runs its own
+  six-stage build on the bench (blueprint, chassis, engine, wheels, shell, paint
+  finish) next to that car's blueprint, its back story and its stock top speed,
+  acceleration and cornering — the spec and upgrade tables, and the fifteen tiers
+  with their size,
+  laps, rival pace and purse. The Tiers tab leads with where the career is —
+  the tier, the rung, the circuit they are on and its size and lap count, and how
+  many of the tier's ten rungs are won — and marks that tier in the table. The page is split into six tabs — Story, Racers,
+  Circuits, Workshop, Specs and Tiers — with the tab bar stuck to the top of the
+  window while you read. It is all drawn from the same data the game runs on.
 - **Starting over.** The bottom of the garage has *Start a new career*, which asks
   first, then resets gold, cars, races and trophies and runs the racer-and-car
   picker again.

@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>ZoomZac™ — Racing Adventure Game</title>
-<link rel="icon" href="favicon.ico" sizes="any" />
+<link rel="icon" type="image/x-icon" href="favicon.ico?v=2" sizes="any" />
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -19,6 +19,7 @@
       <div class="roster-strip" id="title-roster" aria-hidden="true"></div>
       <button class="btn btn-xl" id="btn-play">▶ Play</button>
       <button class="btn btn-career" id="btn-career">🏆 Be the Racer</button>
+      <button class="btn btn-info" id="btn-info">📖 The ZoomZac Files</button>
       <p class="ages">Ages 4–10 · choose your laps · lift for the corners, hold the speed</p>
       <a class="arcade-link" href="https://hudmebac.github.io/zanyarcadecompany/" target="_blank" rel="noopener noreferrer">← Back to the arcade</a>
     </div>
@@ -123,11 +124,29 @@
         <div class="stat"><b id="result-lap">0.0s</b><span>best lap</span></div>
       </div>
       <div class="result-actions">
+        <button class="btn btn-go" id="btn-award" hidden>🏆 Award ceremony ›</button>
         <button class="btn btn-go" id="btn-nextrace" hidden>Next race ›</button>
         <button class="btn btn-go" id="btn-again">Race again</button>
         <button class="btn" id="btn-newtrack">New world</button>
         <button class="btn btn-ghost" id="btn-garage" data-go="garage" hidden>🔧 Garage</button>
         <button class="btn btn-ghost" data-go="title">Home</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Award ceremony: a whole tier won ============ -->
+  <section class="screen" id="screen-award">
+    <div class="award-card">
+      <div class="award-rosette" id="award-rosette">🏆</div>
+      <p class="award-eyebrow" id="award-eyebrow">Tier complete</p>
+      <h2 id="award-rank">Silver</h2>
+      <p class="award-line" id="award-line"></p>
+      <div class="award-stats" id="award-stats"></div>
+      <p class="award-gold" id="award-gold"></p>
+      <div class="award-tracks" id="award-tracks"></div>
+      <div class="award-actions">
+        <button class="btn btn-go" id="award-next">Next tier ›</button>
+        <button class="btn btn-ghost" data-go="garage">🔧 Garage</button>
       </div>
     </div>
   </section>
@@ -183,6 +202,7 @@
 
       <div class="garage-panel">
         <h3>Career</h3>
+        <button class="btn btn-career award-banner" id="garage-award" hidden>🏆 Award ceremony</button>
         <div class="rank-strip" id="garage-ranks"></div>
         <div class="career-list" id="garage-career"></div>
       </div>
@@ -223,6 +243,17 @@
         </div>
       </div>
     </div>
+  </section>
+
+  <!-- ============ INFO: THE ZOOMZAC FILES ============ -->
+  <section class="screen" id="screen-info">
+    <div class="screen-head">
+      <button class="btn btn-ghost" data-go="title">‹ Back</button>
+      <h2>The ZoomZac Files</h2>
+      <span class="head-note">The world, the grid, the circuits and the garage</span>
+    </div>
+    <div class="info-tabs" id="info-tabs" role="tablist" aria-label="ZoomZac Files sections"></div>
+    <div class="info-body" id="info-body"></div>
   </section>
 
   <button class="sound-btn" id="btn-sound" title="Sound on / off" aria-label="Toggle sound">🔊</button>

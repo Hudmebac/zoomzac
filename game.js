@@ -159,6 +159,19 @@ const SAVE_KEY = 'zoomzac.career.v1';
    its centre, so it can never cross itself, and each corner is rounded as far
    as the two straights either side of it allow. */
 const THEME_ORDER = ['dino', 'space', 'pirate', 'jungle', 'sea'];
+/* four sizes, used as the career's long arc: small twisty circuits early, huge
+   ones at the top, and the lap count steps up as the tracks get longer */
+/* the four sizes are lap-length bands, not scale factors: every circuit is
+   measured and fitted, so a Large lap is always longer than a Medium one */
+const TRACK_SIZES = [
+  { name: 'Small', lo: 760, hi: 980 },
+  { name: 'Medium', lo: 1000, hi: 1220 },
+  { name: 'Large', lo: 1260, hi: 1480 },
+  { name: 'Huge', lo: 1520, hi: 1880 },
+];
+function sizeBand(rank) {
+  return rank <= 1 ? 0 : rank <= 4 ? 1 : rank <= 7 ? 2 : 3;
+}
 const MAP_FIRST = ['Sharp', 'Neon', 'Coral', 'Frost', 'Vortex', 'Cinder', 'Glacier',
   'Mirage', 'Comet', 'Basalt', 'Amber', 'Quartz', 'Solar', 'Lunar', 'Tidal'];
 const MAP_LAST = ['Ring', 'Circuit', 'Loop', 'Run', 'Park', 'Bowl', 'Sprint', 'Trail', 'Mile', 'Runway'];
@@ -192,28 +205,57 @@ function ringTurns(verts) {
   return total;
 }
 
+/* every seed gets its own rotation, its own squash and its own pair of
+   harmonics, so two circuits with the same corner count still read as two
+   different tracks rather than the same loop turned a bit */
 function ringVerts(seed, corners, wobble) {
   const rnd = seededRng(seed);
   const step = TAU / corners;
-  const phase = rnd() * TAU;
-  const phase2 = rnd() * TAU;
+  const rot = rnd() * TAU;
+  const squash = 0.58 + rnd() * 0.42;
+  const f1 = 1 + Math.floor(rnd() * 3);
+  const f2 = f1 + 1 + Math.floor(rnd() * 2);
+  const p1 = rnd() * TAU;
+  const p2 = rnd() * TAU;
   const verts = [];
-  let a = rnd() * TAU;
+  let a = rot;
   for (let i = 0; i < corners; i++) {
-    const r = 1 + wobble * Math.sin(2 * a + phase) + wobble * 0.55 * Math.sin(3 * a + phase2);
-    verts.push([Math.cos(a) * 430 * r, Math.sin(a) * 330 * r]);
-    a += step * (0.8 + rnd() * 0.4);
+    const r = 1 + wobble * Math.sin(f1 * a + p1) + wobble * 0.6 * Math.sin(f2 * a + p2);
+    verts.push([Math.cos(a) * 430 * r, Math.sin(a) * 330 * r * squash]);
+    // many corners leave little room for jitter before an edge gets too short
+    const jitter = corners > 9 ? 0.3 : 0.52;
+    a += step * (1 - jitter / 2 + rnd() * jitter);
   }
   return verts;
 }
 
-function generatedShape(seed, corners, tight) {
-  const wobble = 0.05 + (seed % 7) * 0.009;
+/* two corners closer together than this leave no room for a bend, so the
+   shorter of the pair goes: the ring keeps its character with one corner fewer
+   instead of pinching into a kink */
+function pruneRing(verts, minEdge) {
+  const out = verts.slice();
+  for (let pass = 0; pass < 8 && out.length > 5; pass++) {
+    let at = -1, worst = Infinity;
+    for (let i = 0; i < out.length; i++) {
+      const a = out[i];
+      const b = out[(i + 1) % out.length];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (d < worst) { worst = d; at = i; }
+    }
+    if (worst >= minEdge) break;
+    out.splice(at, 1);
+  }
+  return out;
+}
+
+function generatedShape(seed, corners, radius) {
+  const wobble = 0.07 + (seed % 5) * 0.013;
   let verts = ringVerts(seed, corners, wobble);
   for (const damp of [1, 0.5, 0.25, 0]) {
-    verts = ringVerts(seed, corners, wobble * damp);
+    verts = pruneRing(ringVerts(seed, corners, wobble * damp), 90);
     if (Math.abs(Math.abs(ringTurns(verts)) - TAU) < 0.02) break;
   }
+  corners = verts.length;
   const edges = verts.map((v, i) => {
     const q = verts[(i + 1) % corners];
     return Math.hypot(q[0] - v[0], q[1] - v[1]);
@@ -230,25 +272,34 @@ function generatedShape(seed, corners, tight) {
     // third of the shorter one on it
     const shortest = Math.min(edges[(i - 1 + corners) % corners], edges[i]);
     const cap = (0.34 * shortest) / Math.max(0.2, Math.abs(Math.tan(d / 2)));
-    // never tighter than a Twin Bend hairpin: with a 56px half-width a bend
-    // much tighter than this folds the ribbon over itself
-    return Math.max(80, Math.min(shortest * tight, cap, 230));
+    // a bend tightens with the angle it turns, but never collapses into a kink
+    const want = radius * (1 - (0.3 * Math.abs(d)) / Math.PI);
+    return Math.min(Math.max(want, 26), cap, 230);
   });
   return roundedPolygon(verts, radii);
 }
 
 function generatedTrack(seed, i, rank, level) {
-  const corners = Math.min(13, 5 + Math.floor(rank * 0.55) + (level >= 5 ? 1 : 0));
-  const tight = Math.max(0.22, 0.34 - rank * 0.01);
+  const size = sizeBand(rank);
+  // a corner every few rungs, so no two neighbours in a rank are the same shape
+  const corners = Math.min(14, 5 + Math.floor(rank * 0.5) + Math.floor(level / 4));
+  // corners tighten as the ladder climbs: 120px at Bronze down to 78 at the top
+  const radius = 120 - rank * 3;
   return {
     id: 'map-' + seed,
     name: MAP_FIRST[i % MAP_FIRST.length] + ' ' +
       MAP_LAST[Math.floor(i / MAP_FIRST.length) % MAP_LAST.length],
     pack: RANKS[rank].name + ' Pack',
-    blurb: corners + ' corners, ' + (tight < 0.24 ? 'tight bends' : 'open sweeps'),
-    theme: THEME_ORDER[rank % THEME_ORDER.length],
+    blurb: TRACK_SIZES[size].name + ', ' + corners + ' corners, ' +
+      (rank >= 8 ? 'tight bends' : 'open sweeps'),
+    // scenery changes every couple of rungs, so a rank never looks like one
+    // track repeated ten times
+    theme: THEME_ORDER[Math.floor(i / 2) % THEME_ORDER.length],
+    size: TRACK_SIZES[size],
+    // a lap somewhere inside the band, so two Mediums are not the same length
+    targetLen: TRACK_SIZES[size].lo + (TRACK_SIZES[size].hi - TRACK_SIZES[size].lo) * ((seed % 97) / 96),
     narrow: true, // generated loops can pinch, so the ribbon narrows to match
-    shape: () => generatedShape(seed, corners, tight),
+    shape: () => generatedShape(seed, corners, radius),
   };
 }
 
@@ -277,10 +328,14 @@ const CAREER_RACES = (() => {
         rank,
         level,
         world: hand ? i : -1,
+        // the five hand-built circuits are the classic ones: no size label
+        size: hand ? -1 : sizeBand(rank),
         track: hand ? null : generatedTrack(101 + i * 17, i, rank, level),
-        laps: hand ? [1, 1, 2, 2, 3][i] : 1 + Math.min(2, Math.floor(rank / 5)),
+        // small circuits need more laps to make a race; large ones are already
+        // a long lap, and the second half of every rank adds one more
+        laps: hand ? [1, 1, 2, 2, 3][i]
+          : sizeBand(rank) >= 2 ? 3 : level >= 5 ? 3 : 2,
         pace: ladderPace(i),
-        tries: i === 0 ? 2 : 3,
       });
     }
   }
@@ -294,19 +349,33 @@ const CUPS = [
   { id: 'neon',  name: 'Neon Cup',  worlds: [0, 1, 3], laps: 2, need: 10, prize: 50,  runner: 20, pace: 1.02, step: 0.02 },
   { id: 'grand', name: 'Grand Prix', worlds: [2, 4, 0], laps: 3, need: 40, prize: 100, runner: 40, pace: 1.08, step: 0.02 },
 ];
-/* a rung opens on a win, or after `tries` finishes of the one before it, so a
-   player who keeps finishing third still moves on. With 150 rungs the fallback
-   is what keeps the long ladder moving. */
-const RACE_TRIES = 3;
-
 /* the purse climbs with the rank, so ten rungs of it pay for a tuning step */
 function raceGold(race, place, clean) {
   const rank = race ? race.rank : 0;
   const purse = [20 + 6 * rank, 10 + 3 * rank, 5 + rank][Math.max(0, Math.min(2, place - 1))];
   return purse + (clean ? 4 + rank : 0);
 }
-function raceTries(race) {
-  return race.tries || RACE_TRIES;
+/* the nudge after a loss: a win is the only way up, so the advice is a tuning
+   step — what it costs, and whether the purse already covers it */
+function tuneTip() {
+  const parts = ['top speed', 'acceleration', 'cornering'];
+  const lv = carLevels(career.fitted);
+  let cost = -1;
+  let part = '';
+  for (let k = 0; k < 3; k++) {
+    if (lv[k] >= UP_MAX) continue;
+    const c = upCost(lv[k]);
+    if (cost < 0 || c < cost) { cost = c; part = parts[k]; }
+  }
+  if (cost < 0) {
+    return 'every part is maxed out — a tighter line through the corners is all that is left';
+  }
+  if (career.gold >= cost) {
+    return 'you have ' + Math.round(career.gold) + ' gold and a ' + part +
+      ' step costs ' + cost + ', so spend it in the garage';
+  }
+  return 'the next ' + part + ' step costs ' + cost + ' gold — race this one again ' +
+    'to earn it, then tune up in the garage';
 }
 const CUP_POINTS = [10, 6, 4];
 const CUP_WIN_POINTS = 22;
@@ -357,13 +426,13 @@ function loadCareer() {
     const p = d.cups && d.cups[c.id];
     if (Number.isFinite(p)) cups[c.id] = Math.max(0, Math.round(p));
   }
-  // a save from before the try rule counts its finished races as tried out, so
-  // the rungs it had already reached stay open
-  const tries = {};
-  for (const r of CAREER_RACES) {
-    const n = d.tries ? d.tries[r.id] : (done[r.id] ? raceTries(r) : 0);
-    if (Number.isFinite(n) && n > 0) tries[r.id] = Math.min(raceTries(r), Math.round(n));
+  // a trophy per finished tier, and one ceremony at a time waiting to be seen
+  const awards = {};
+  for (let r = 0; r < RANKS.length; r++) {
+    if (d.awards && d.awards[r] === 1) awards[r] = 1;
   }
+  const pendingAward = Number.isInteger(d.pendingAward) &&
+    d.pendingAward >= 0 && d.pendingAward < RANKS.length ? d.pendingAward : -1;
 
   return {
     gold,
@@ -373,7 +442,8 @@ function loadCareer() {
     ups: d.ups && typeof d.ups === 'object' ? d.ups : {},
     done,
     cups,
-    tries,
+    awards,
+    pendingAward,
     // a career with a car is already under way; otherwise setup runs first
     setup: d.setup === true || owned.length > 0,
   };
@@ -390,7 +460,8 @@ function saveCareer() {
       ups: career.ups,
       done: career.done,
       cups: career.cups,
-      tries: career.tries,
+      awards: career.awards,
+      pendingAward: career.pendingAward,
       setup: career.setup,
     }));
   } catch (e) { /* private mode: the garage still works for this session */ }
@@ -399,12 +470,10 @@ function saveCareer() {
 function careerDoneCount() {
   return CAREER_RACES.filter((r) => career.done[r.id]).length;
 }
-/* a rung opens when the one before it has been won — or after enough tries
-   that a stuck race would otherwise be a dead end */
+/* a rung opens on a win and nothing else: second or third keeps it locked, and
+   the results card points at the tuning bench instead of a consolation pass */
 function raceUnlocked(i) {
-  if (i === 0) return true;
-  const prev = CAREER_RACES[i - 1];
-  return career.done[prev.id] === 1 || (career.tries[prev.id] || 0) >= raceTries(prev);
+  return i === 0 || career.done[CAREER_RACES[i - 1].id] === 1;
 }
 
 function cupUnlocked(cup) {
@@ -461,7 +530,7 @@ const THEMES = {
   pirate: {
     sky: ['#1c1006', '#050302'], glow: '#ffb02e', rim: '#ffb02e', lane: '#181206',
     dash: '#ffe0a3', kerbA: '#ffb02e', kerbB: '#5c3a0c',
-    props: ['🏴‍☠️', '⚓', '🦜', '🗺️', '💰', '🐚'],
+    props: ['🏴‍☠️', '⚓', '🦜', '🗺️️️', '💰', '🐚'],
   },
   jungle: {
     sky: ['#08180a', '#020604'], glow: '#b6ff3d', rim: '#b6ff3d', lane: '#0d1a0e',
@@ -650,8 +719,61 @@ function limitFor(kappa, car) {
   return Math.min(top, Math.sqrt(grip / Math.max(Math.abs(kappa), 1e-4)));
 }
 
+function pathLength(pts) {
+  let len = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    len += Math.hypot(b[0] - a[0], b[1] - a[1]);
+  }
+  return len;
+}
+
+/* fit the loop to the canvas, then bring its lap into the size band: shrink it
+   if it is too long, and if it is too short stretch the axis that still has
+   room — so the four sizes really are four different lap lengths */
+function sizeLoop(shape, band, target) {
+  const pad = HALF + 34;
+  const boxW = W - pad * 2;
+  const boxH = H - pad * 2;
+  let pts = fitLoop(tracePieces(shape()));
+  let len = pathLength(pts);
+
+  if (len < target) {
+    // the loop did not fill one axis, so stretching that axis lengthens the lap
+    // without leaving the canvas
+    const base = pts;
+    const box = loopBounds(base);
+    const roomX = boxW / Math.max(1, box.maxX - box.minX);
+    const roomY = boxH / Math.max(1, box.maxY - box.minY);
+    const alongX = roomX > roomY;
+    const maxS = Math.min(1.8, alongX ? roomX : roomY);
+    for (let step = 1.05; step <= maxS + 1e-6; step += 0.05) {
+      const next = base.map(([x, y]) => [
+        CX + (x - CX) * (alongX ? step : 1),
+        CY + (y - CY) * (alongX ? 1 : step),
+      ]);
+      pts = next;
+      len = pathLength(pts);
+      if (len >= target) break;
+    }
+  }
+  // land on the target exactly: stretching overshoots by up to one step, and a
+  // band has to stay inside its bounds
+  if (len > target) {
+    const k = target / len;
+    pts = pts.map(([x, y]) => [CX + (x - CX) * k, CY + (y - CY) * k]);
+    len = pathLength(pts);
+  }
+  return { pts, len };
+}
+
 function buildTrack(def) {
-  const dense = fitLoop(tracePieces(def.shape()));
+  const fitted = def.size
+    ? sizeLoop(def.shape, def.size, def.targetLen || def.size.hi)
+    : { pts: fitLoop(tracePieces(def.shape())), len: 0 };
+  const dense = fitted.pts;
+  const lapLength = fitted.len || pathLength(dense);
   const n = dense.length;
 
   const cum = [0];
@@ -746,7 +868,10 @@ function buildTrack(def) {
   let tightest = 0;
   for (let i = 0; i < count; i++) tightest = Math.max(tightest, Math.abs(raw[i]));
   const bendR = tightest > 0 ? 1 / tightest : 999;
-  const half = def.fineGrid || def.narrow ? Math.max(9, Math.min(HALF, bendR * 0.8)) : HALF;
+  // the ribbon and the camera scale with the lap, so every circuit looks the
+  // same width on screen and only the length of a lap changes
+  const wide = HALF * Math.max(0.4, Math.min(1, lapLength / 1950));
+  const half = def.fineGrid || def.narrow ? Math.max(9, Math.min(wide, bendR * 0.9)) : wide;
   tr.half = half;
   tr.lanes = LANES.map((lane) => lane * (half / HALF));
   tr.carScale = Math.max(0.16, Math.min(CAR_SCALE, CAR_SCALE * (half / HALF)));
@@ -2165,6 +2290,7 @@ function go(screen) {
   if (screen === 'garage') openGarage();
   if (screen === 'setup') openSetup();
   if (screen === 'builder') updateBuilder();
+  if (screen === 'info') renderInfo();
   if (screen === 'race') input.gas = false;
 }
 
@@ -2331,8 +2457,12 @@ function showResults() {
   goldEl.hidden = true;
   cupEl.hidden = true;
   garageBtn.hidden = !careerMode;
+  garageBtn.classList.add('btn-ghost');
+  garageBtn.classList.remove('btn-go');
   newWorldBtn.hidden = careerMode;
   nextBtn.hidden = true;
+  const awardBtn = document.getElementById('btn-award');
+  awardBtn.hidden = true;
   againBtn.textContent = 'Race again';
   againBtn.classList.add('btn-go');
 
@@ -2345,13 +2475,19 @@ function showResults() {
     goldEl.textContent = '🪙 +' + purse + ' gold' + (clean ? ' · clean race bonus' : '');
     if (run && run.kind === 'race') {
       if (place < (career.done[run.race.id] || 4)) career.done[run.race.id] = place;
-      career.tries[run.race.id] = Math.min(raceTries(run.race), (career.tries[run.race.id] || 0) + 1);
+      // that win may have been the tenth of its tier: the ceremony is next
+      if (tierWon(run.race.rank) && !career.awards[run.race.rank]) {
+        career.pendingAward = run.race.rank;
+      }
     }
     saveCareer();
   }
 
-  // a win (or the third try) opens the next rung, so offer it here
-  if (careerMode && run && run.kind === 'race') {
+  const awarding = careerMode && career.pendingAward >= 0;
+
+  // a win opens the next rung; anything less keeps it locked and sends the
+  // player to the tuning bench with the price of the next step
+  if (careerMode && run && run.kind === 'race' && !awarding) {
     const at = CAREER_RACES.indexOf(run.race);
     const next = CAREER_RACES[at + 1];
     if (next && raceUnlocked(at + 1)) {
@@ -2359,9 +2495,20 @@ function showResults() {
       againBtn.classList.remove('btn-go');
     } else if (next) {
       cupEl.hidden = false;
-      cupEl.textContent = 'Try ' + career.tries[run.race.id] + ' of ' + raceTries(run.race) +
-        ' · ' + next.name + ' opens on a win or ' + raceTries(run.race) + ' tries';
+      cupEl.textContent = 'Win this one to open ' + next.name + ' — ' + tuneTip() + '.';
+      garageBtn.classList.remove('btn-ghost');
+      garageBtn.classList.add('btn-go');
+      againBtn.classList.remove('btn-go');
     }
+  }
+
+  if (awarding) {
+    const tier = RANKS[career.pendingAward];
+    awardBtn.hidden = false;
+    awardBtn.textContent = '🏆 ' + tier.name + ' award ›';
+    cupEl.hidden = false;
+    cupEl.textContent = '🏆 Ten rungs won — ' + tier.name + ' is complete!';
+    againBtn.classList.remove('btn-go');
   }
 
   if (run && run.kind === 'cup') {
@@ -2759,11 +2906,38 @@ window.addEventListener('resize', () => {
     paintCarArts(garageCarsEl);
     paintCarArts(garageShopEl);
   }
+  if (state.screen === 'info' && infoTab === 'workshop') {
+    paintCarArts(document.getElementById('info-body'));
+    paintBlueprint();
+  }
 });
 
 document.getElementById('btn-open-builder').addEventListener('click', () => {
   Sound.click();
   go('builder');
+});
+
+document.getElementById('btn-info').addEventListener('click', () => {
+  Sound.click();
+  go('info');
+});
+
+document.addEventListener('click', (e) => {
+  const tab = e.target.closest('.info-tab');
+  if (tab) {
+    Sound.click();
+    showInfoTab(tab.dataset.tab);
+    return;
+  }
+  const pick = e.target.closest('.info-car[data-pick]');
+  if (pick) {
+    Sound.click();
+    selectWorkshopCar(Number(pick.dataset.pick));
+    return;
+  }
+  if (!e.target.closest('#info-build-play')) return;
+  Sound.click();
+  startBuild();
 });
 
 document.getElementById('btn-builder-undo').addEventListener('click', () => {
@@ -2789,6 +2963,642 @@ btnBuilderRace.addEventListener('click', () => {
 
 renderSizeChips();
 updateBuilder();
+
+/* ---------------- the ZoomZac Files ----------------
+   A read-only page about the world: the story, the grid, the circuits, the
+   workshop and the numbers behind the ladder. All of it is fantasy. */
+
+const WORLD_LORE = [
+  'ZoomZac began as a chalk oval on a garage floor, drawn by a cheetah called Zac ' +
+    'who had been told, kindly, that he was too fast for the garden. He raced it ' +
+    'anyway. The neighbours came to watch, then brought their own cars, and the ' +
+    'chalk line got longer every weekend until it ran out of the garage and kept going.',
+  'That line is the Glow Line now: one unbroken ribbon of neon running through ' +
+    'fifteen worlds, from the dinosaurs\u2019 red dust to the ice at the edge of the ' +
+    'Ascendant. Wherever the Line goes a start light goes with it, and wherever the ' +
+    'light goes, somebody small and brave is already strapped in.',
+  'Nobody in ZoomZac can steer. Every car is locked to its lane, exactly like a ' +
+    'real slot car, so the only question \u2014 the only question that has ever ' +
+    'mattered here \u2014 is how late you dare to lift before a corner. The Line keeps ' +
+    'the score. The Line remembers every lap.',
+];
+
+const WORLD_FACTS = [
+  ['24', 'racers on the roster'],
+  ['150', 'rungs on the ladder'],
+  ['5', 'classic circuits'],
+  ['145', 'generated tracks'],
+];
+
+const RACER_BIOS = [
+  'Grew up chasing the sunset across the Savanna and never once caught it. Drives the ' +
+    'Buggy because it turns the way a cheetah turns: all at once, and slightly too late.',
+  'The smallest racer on the grid and by far the loudest about it. Brakes later than ' +
+    'anyone else and grins the whole way through the corner he should not have made.',
+  'Won his first race by never lifting once. Slow to get going, impossible to pass, and ' +
+    'he still brings snacks for the whole grid.',
+  'Counts to three at the lights and is already three corners ahead by two. Sleeps in ' +
+    'the car between races with his helmet still on.',
+  'Arrived in a thundercloud and parked inside it. Luna\u2019s car hums before a storm ' +
+    'and glows for an hour afterwards.',
+  'Nobody knows where Max came from. Everyone knows where Max is going: past you, on ' +
+    'the inside, with about an inch to spare.',
+  'Flew the first ship across the Glow Line and decided four wheels were more fun. Still ' +
+    'says \u201clift-off\u201d at the start and \u201csplashdown\u201d at the flag.',
+  'The oldest racer on the grid and the loudest fan of everybody younger. Drives a Truck ' +
+    'because, in his words, the old ones should be sturdy.',
+  'Built himself a car in a week and rebuilt it better in a night. His pit crew is also ' +
+    'him, and they argue constantly.',
+  'Learned corners from the waves: lean early, hold, let go. Laughs the entire race and ' +
+    'has never once sounded tired at the finish.',
+  'Keeps losing wing mirrors and keeps hiding spares in his quills. A hugger of corners ' +
+    'and a collector of very small trophies.',
+  'Falls asleep for decades and wakes up for the start line. Blinks at the finish every ' +
+    'time, because for Nova it is always the first one she has ever seen.',
+  'Hates the heat, loves the hairpins, and slides through them like he is back on the ' +
+    'ice at home. Keeps a snowball in the cool box for luck.',
+  'Warm-hearted and hot-headed in the same lap. Melted one finish line by celebrating ' +
+    'too close to it and was very, very sorry.',
+  'Small, quick and permanently buzzing with ideas. Her kart\u2019s exhaust sounds like ' +
+    'a very fast bee and the whole grid has learned to listen for it.',
+  'Sees the grid in black and white: cars, and the gaps between them. Zara can tell you ' +
+    'where the pass is three corners before it opens.',
+  'Sits perfectly still at the lights, then leaps. The best starter in the field by ' +
+    'about one whole pond length.',
+  'Dives at corners instead of braking for them. Has never used the full width of a ' +
+    'track in his life and does not intend to start now.',
+  'Races better in the dark and swears the corners are quieter then. Mist knows every ' +
+    'circuit by the sound it makes under the tyres.',
+  'Carries water for the whole grid and wins on the long laps. Never in a hurry, until ' +
+    'she suddenly is, and then nobody catches her.',
+  'Eight arms, one steering wheel, four spare gears and a wave for the crowd with all ' +
+    'of the others. Ripple is the reason the pit lane has handholds.',
+  'Here from an arcade game that was never quite finished. Phases through the pit wall ' +
+    'occasionally, apologises every time, and is unbeatable on the fast bits.',
+  'Built from a downhill run, a very determined carrot and one cold morning. Melts only ' +
+    'at the trophy table, and only a little.',
+  'Gets faster the later it gets. Ruby has finished every race of her life on fire \u2014 ' +
+    'in the good way, the phoenix way, with the crowd already standing.',
+];
+
+const TRACK_LORE = {
+  speedway: 'The oldest loop in ZoomZac: a chalk oval in a garage, made real by popular ' +
+    'demand. Every racer\u2019s first lap happens here, and every racer remembers it.',
+  roundabout: 'Built around a traffic circle that nobody could work out how to remove, so ' +
+    'the town paved it and raced it instead. The only corner in ZoomZac with a bus lane.',
+  paperclip: 'Four corners and one hairpin wide enough to pass in, which is why every ' +
+    'argument in ZoomZac history has happened exactly there.',
+  twinbend: 'Two L-shapes stacked into one circuit. Legend says it was drawn on the back ' +
+    'of a pizza box by a very hungry marshal, and nobody has improved on it since.',
+  lagoon: 'A giant water ride the town drained, dried and laid tarmac on. It still smells ' +
+    'of salt when it rains, and the fast right-hander is nicknamed the shallow end.',
+};
+
+const RANK_LORE = [
+  'Where everybody starts: short chalk-white loops and a grid that has not learned your ' +
+    'name yet. Win here and it will.',
+  'The first step up. Corners arrive a beat earlier and the rivals stop waving you past ' +
+    'on the straights.',
+  'Tarmac gets wider, nerves get thinner. These are the first circuits long enough to ' +
+    'plan a pass rather than hope for one.',
+  'The air thins out. Platinum tracks are quick everywhere and forgiving nowhere, and ' +
+    'the grid has started watching your lap times.',
+  'Green, tight and relentless. Emerald circuits punish a late lift with a spin and ' +
+    'reward patience with a very quiet inside line.',
+  'Deep blue and faster than it looks. The Sapphire series is where the ladder stops ' +
+    'being a tour and starts being a season.',
+  'Red tarmac, red mist. Ruby rungs are long enough that a mistake in lap one is still ' +
+    'costing you at the flag.',
+  'Cut sharp and polished. Diamond circuits are the first that look easy on the map and ' +
+    'are not, not even slightly.',
+  'The Huge tracks begin here: enormous laps, thirteen corners, and rivals who have ' +
+    'clearly done this before.',
+  'Grandmaster is where the crowd goes quiet. Nothing about these laps is new \u2014 there ' +
+    'is simply much more of it, and much less room.',
+  'Elite is the first rank that asks for a fully tuned car. Bring a stock one and you ' +
+    'will watch the field disappear in a tidy line.',
+  'Champion rungs are won in the slow corners. Everybody is fast in a straight line up ' +
+    'here; very few are patient in a hairpin.',
+  'Legend is the long game: three laps of a Huge circuit, and the last corner decides ' +
+    'more races than the first one ever did.',
+  'Mythic tracks feel like they were drawn by somebody who wanted to see what you would ' +
+    'do. The answer, usually, is lift too late.',
+  'The top of the Glow Line. Ascendant laps are the longest in the world, the corners ' +
+    'are the tightest, and the only way up is a car you have looked after for a very long ' +
+    'time.',
+];
+
+function infoCard(cls, inner) {
+  return '<article class="' + cls + '">' + inner + '</article>';
+}
+
+const INFO_TABS = [
+  { id: 'story', label: 'Story' },
+  { id: 'racers', label: 'Racers' },
+  { id: 'circuits', label: 'Circuits' },
+  { id: 'workshop', label: 'Workshop' },
+  { id: 'specs', label: 'Specs' },
+  { id: 'tiers', label: 'Tiers' },
+];
+
+let infoTab = 'story';
+
+/* one panel at a time, like the tabs on the side of a racing annual */
+function showInfoTab(id, keepScroll) {
+  infoTab = id;
+  const bar = document.getElementById('info-tabs');
+  if (!bar) return;
+  for (const btn of bar.querySelectorAll('.info-tab')) {
+    const on = btn.dataset.tab === id;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  }
+  const body = document.getElementById('info-body');
+  for (const panel of body.querySelectorAll('.info-panel')) {
+    panel.classList.toggle('is-active', panel.dataset.tab === id);
+  }
+  if (!keepScroll) window.scrollTo(0, 0);
+  // a hidden canvas has no size, so the workshop is painted the moment it shows
+  if (id === 'workshop') {
+    paintCarArts(body);
+    paintBlueprint();
+    startBuild();
+  }
+}
+
+function renderInfo() {
+  const body = document.getElementById('info-body');
+  const classic = TRACKS.map((t, i) =>
+    infoCard('info-track',
+      '<span class="it-art">' + BUILT[i].svg + '</span>' +
+      '<b>' + t.name + '</b>' +
+      '<small>' + t.blurb + ' \u00b7 ' + CAREER_RACES[i].laps +
+        (CAREER_RACES[i].laps > 1 ? ' laps' : ' lap') + '</small>' +
+      '<p>' + TRACK_LORE[t.id] + '</p>')
+  ).join('');
+
+  const racers = RACERS.map((r, i) =>
+    infoCard('info-racer',
+      '<span class="ir-emoji">' + r.emoji + '</span>' +
+      '<b>' + r.name + '</b>' +
+      '<small>' + r.species + ' \u00b7 ' + r.theme + ' \u00b7 ' + carName(i) + '</small>' +
+      '<p>' + RACER_BIOS[i] + '</p>')
+  ).join('');
+
+  const pos = career.setup ? rungInPlay() : -1;
+  const posRace = pos >= 0 ? CAREER_RACES[pos] : null;
+  const posRank = posRace ? posRace.rank : -1;
+  const posWon = posRank >= 0 ? tierCount(posRank) : 0;
+  const posDone = posRank >= 0 && tierWon(posRank);
+
+  const here = !career.setup
+    ? '<div class="tier-now is-idle"><span class="tn-eyebrow">No career yet</span>' +
+      '<b>Start one from the title screen</b>' +
+      '<small>Be the Racer opens the ladder, and this tab follows it.</small></div>'
+    : '<div class="tier-now' + (posDone ? ' is-done' : '') + '">' +
+        '<div class="tn-block"><span class="tn-eyebrow">You are here</span>' +
+          '<b>' + RANKS[posRank].name + ' \u00b7 Rung ' + LEVEL_NAMES[posRace.level] + '</b>' +
+          '<small>Tier ' + (posRank + 1) + ' of ' + RANKS.length + '</small></div>' +
+        '<div class="tn-block"><span class="tn-eyebrow">On the track</span>' +
+          '<b>' + raceTrackName(posRace) + '</b>' +
+          '<small>' + (posRace.size >= 0 ? TRACK_SIZES[posRace.size].name : 'Classic') +
+            ' \u00b7 ' + posRace.laps + (posRace.laps > 1 ? ' laps' : ' lap') + '</small></div>' +
+        '<div class="tn-block"><span class="tn-eyebrow">Tier progress</span>' +
+          '<b>' + posWon + '/' + RUNGS_PER_RANK + '</b>' +
+          '<i class="tn-bar"><em style="width:' +
+            Math.round(posWon / RUNGS_PER_RANK * 100) + '%"></em></i></div>' +
+        (posDone ? '<p class="tn-done">🏆 Ten rungs won \u2014 the ceremony is waiting in the garage.</p>' : '') +
+      '</div>';
+
+  const tiers = RANKS.map((rank, i) => {
+    const size = TRACK_SIZES[sizeBand(i)];
+    const pace = ladderPace(i * RUNGS_PER_RANK + 5);
+    const purse = raceGold({ rank: i }, 1, false);
+    const clean = raceGold({ rank: i }, 1, true);
+    return '<tr' + (i === posRank ? ' class="is-current"' : '') + '>' +
+      '<td><span class="tier-dot" style="--rank:' + rank.color + '"></span>' + rank.name +
+        '<span class="tier-won">' + tierCount(i) + '/' + RUNGS_PER_RANK + '</span>' +
+        '<span class="tier-note">' + RANK_LORE[i] + '</span></td>' +
+      '<td>' + size.name + '</td>' +
+      '<td>' + (sizeBand(i) >= 2 ? '3' : '2\u20133') + '</td>' +
+      '<td>+' + Math.round((pace - 1) * 100) + '%</td>' +
+      '<td>' + purse + '\u2013' + clean + ' 🪙</td>' +
+      '<td class="tier-lore">' + RANK_LORE[i] + '</td>' +
+    '</tr>';
+  }).join('');
+
+  const bodies = Object.keys(SHELL_STATS).map((key) =>
+    '<tr><td>' + SHELL_NAMES[key] + '</td>' +
+      '<td>' + Math.round(SHELL_STATS[key].speed * 100) + '</td>' +
+      '<td>' + Math.round(SHELL_STATS[key].accel * 100) + '</td>' +
+      '<td>' + Math.round(SHELL_STATS[key].grip * 100) + '</td>' +
+      '<td>' + SHELL_PRICE[key] + ' 🪙</td></tr>'
+  ).join('');
+
+  const steps = ['Top speed', 'Acceleration', 'Cornering'].map((name, k) =>
+    '<tr><td>' + name + '</td><td>' + Math.round(UP_STEPS[k] * 100) + '%</td>' +
+      '<td>' + UP_COST.join(' \u00b7 ') + '</td></tr>'
+  ).join('');
+
+  const cars = RACERS.map((r, i) =>
+    '<button type="button" class="info-car" data-pick="' + i + '">' +
+      '<canvas data-car-art="' + i + '" aria-hidden="true"></canvas>' +
+      '<span class="ic-text"><b>' + carName(i) + '</b>' +
+        '<small>' + r.name + ' \u00b7 ' + r.theme + '</small></span>' +
+    '</button>'
+  ).join('');
+
+  body.innerHTML =
+    '<section class="info-sec info-panel" data-tab="story">' +
+      '<h3>\u2726 The story of ZoomZac</h3>' +
+      WORLD_LORE.map((t) => '<p>' + t + '</p>').join('') +
+      '<div class="info-facts">' + WORLD_FACTS.map(([n, label]) =>
+        '<div><b>' + n + '</b><small>' + label + '</small></div>').join('') + '</div>' +
+    '</section>' +
+
+    '<section class="info-sec info-panel" data-tab="racers">' +
+      '<h3>🏁 The grid</h3>' +
+      '<p class="info-lead">Twenty-four racers, one lane each. Every one of them picked ' +
+        'their car for a reason, and every one of them will tell you the reason at length.</p>' +
+      '<div class="info-grid racers">' + racers + '</div>' +
+    '</section>' +
+
+    '<section class="info-sec info-panel" data-tab="circuits">' +
+      '<h3>🗺️ The circuits</h3>' +
+      '<p class="info-lead">Bronze opens on five classic circuits. Everything after them is ' +
+        'generated fresh from its own seed, and they come in four sizes: Small, Medium, ' +
+        'Large and Huge, over two or three laps.</p>' +
+      '<div class="info-grid tracks">' + classic + '</div>' +
+      '<div class="info-sizes">' + TRACK_SIZES.map((s) =>
+        '<div class="size-chip"><b>' + s.name + '</b><small>' +
+          Math.round(s.lo) + '\u2013' + Math.round(s.hi) + ' units a lap</small></div>').join('') +
+      '</div>' +
+    '</section>' +
+
+    '<section class="info-sec info-panel" data-tab="workshop">' +
+      '<h3>🔧 The workshop</h3>' +
+      '<p class="info-lead">Pick any car off the wall and it rolls onto the bench. Every ' +
+        'one is built the same way: blueprint first, then chassis, engine, wheels, shell ' +
+        'and a paint finish.</p>' +
+      '<div class="build">' +
+        '<div class="ws-stage build-main">' +
+          '<canvas id="info-build" aria-hidden="true"></canvas>' +
+          '<div class="ws-bar"><button class="btn btn-ghost" id="info-build-play">' +
+            '\u25b6 Play the build</button>' +
+            '<span class="ws-tag" id="info-build-stage">01 blueprint</span></div>' +
+        '</div>' +
+        '<div class="build-side">' +
+          '<div class="ws-stage">' +
+            '<canvas id="info-blueprint" aria-hidden="true"></canvas>' +
+            '<div class="ws-bar"><span class="ws-tag" id="info-bp-name">Blueprint</span>' +
+              '<span>side view \u00b7 1:2</span></div>' +
+          '</div>' +
+          '<div class="build-specs" id="info-specs"></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="build-story" id="info-story"></div>' +
+      '<div class="info-cars" id="info-cars">' + cars + '</div>' +
+    '</section>' +
+
+    '<section class="info-sec info-panel" data-tab="specs">' +
+      '<h3>📐 Specs and upgrades</h3>' +
+      '<p class="info-lead">Three parts, ten steps each. Cornering is the one that carries a ' +
+        'long career: these tracks are decided in the turns, not on the straights.</p>' +
+      '<div class="info-table"><table>' +
+        '<thead><tr><th>Part</th><th>Per step</th><th>Gold per step</th></tr></thead>' +
+        '<tbody>' + steps + '</tbody></table></div>' +
+      '<div class="info-table"><table>' +
+        '<thead><tr><th>Body</th><th>Speed</th><th>Accel</th><th>Cornering</th><th>Price</th></tr></thead>' +
+        '<tbody>' + bodies + '</tbody></table></div>' +
+    '</section>' +
+
+    '<section class="info-sec info-panel" data-tab="tiers">' +
+      '<h3>🏆 The fifteen tiers</h3>' +
+      '<p class="info-lead">Ten rungs a tier, each one a fresh circuit. Win all ten and the ' +
+        'tier is yours \u2014 the ceremony pays a trophy bonus and the next tier opens. ' +
+        'Rivals get quicker every rank; the purses climb with them.</p>' +
+      here +
+      '<div class="info-table tiers"><table>' +
+        '<thead><tr><th>Tier</th><th>Size</th><th>Laps</th><th>Rivals</th><th>Win purse</th><th>What it is like</th></tr></thead>' +
+        '<tbody>' + tiers + '</tbody></table></div>' +
+    '</section>';
+
+  // the bench opens on the car you have fitted, or on whatever you picked last
+  selectWorkshopCar(pickedCar());
+
+  document.getElementById('info-tabs').innerHTML = INFO_TABS.map((t) =>
+    '<button type="button" class="info-tab" role="tab" aria-selected="false" data-tab="' +
+      t.id + '">' + t.label + '</button>'
+  ).join('');
+
+  showInfoTab(infoTab, true);
+}
+
+/* ---- the bench: six stages, drawn rather than filmed ----
+   Blueprint, chassis, engine, wheels, shell, paint finish. The picked car decides
+   the body, the colours and the blueprint; the animation just walks the stages. */
+const BUILD_STEPS = [
+  '01 blueprint',
+  '02 chassis',
+  '03 engine',
+  '04 wheels',
+  '05 shell',
+  '06 paint finish',
+];
+const BUILD_MS = 1050;
+
+// a fantasy length per body, so the dimension on the blueprint means something
+const BODY_LENGTH = {
+  gt: 3.10, formula: 3.40, buggy: 2.95, truck: 3.60,
+  wedge: 3.25, classic: 3.20, kart: 2.60, hover: 3.05,
+};
+
+let workshopCar = null;
+let buildRunning = false;
+let buildStart = 0;
+let buildShown = -1;
+
+function pickedCar() {
+  const i = workshopCar === null ? career.fitted : workshopCar;
+  return Math.max(0, Math.min(RACERS.length - 1, i | 0));
+}
+
+/* both workshop canvases share the same setup: device resolution, ready to draw */
+function prepCanvas(cvs) {
+  const w = cvs.clientWidth;
+  const h = cvs.clientHeight;
+  if (!w || !h) return null;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (cvs.width !== Math.round(w * dpr) || cvs.height !== Math.round(h * dpr)) {
+    cvs.width = Math.round(w * dpr);
+    cvs.height = Math.round(h * dpr);
+  }
+  const g = cvs.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { g, w, h };
+}
+
+function gridPaper(g, w, h, step, ink) {
+  g.strokeStyle = ink;
+  g.lineWidth = 1;
+  for (let x = 0; x < w; x += step) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+  for (let y = 0; y < h; y += step) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+}
+
+/* the picked car: its caption, its story and its stock numbers */
+function selectWorkshopCar(i) {
+  workshopCar = Math.max(0, Math.min(RACERS.length - 1, i | 0));
+  const pick = workshopCar;
+  const r = RACERS[pick];
+  const body = r.car.body;
+  const stock = SHELL_STATS[body] || SHELL_STATS.gt;
+  const card = (id) => document.getElementById(id);
+
+  const gallery = card('info-cars');
+  if (gallery) {
+    for (const btn of gallery.children) {
+      btn.classList.toggle('is-picked', Number(btn.dataset.pick) === pick);
+    }
+  }
+
+  const name = card('info-bp-name');
+  if (name) name.textContent = 'Blueprint \u00b7 ' + carName(pick);
+
+  const story = card('info-story');
+  if (story) {
+    story.innerHTML =
+      '<h4>' + carName(pick) + '</h4>' +
+      '<small>' + r.name + ' \u00b7 ' + r.species + ' \u00b7 ' + r.theme + ' \u00b7 ' +
+        SHELL_NAMES[body] + '</small>' +
+      '<p>' + RACER_BIOS[pick] + '</p>' +
+      '<p class="bi-note">Built in the ' + r.theme + ' workshop, one part at a time, ' +
+        'then rolled out with the tyres still warm.</p>';
+  }
+
+  const specs = card('info-specs');
+  if (specs) {
+    specs.innerHTML = '<div class="bs-head"><b>Stock specs</b><small>' +
+      SHELL_NAMES[body] + '</small></div>' +
+      [['Top speed', stock.speed, ''], ['Acceleration', stock.accel, ' accel'],
+        ['Cornering', stock.grip, ' grip']].map(([label, v, cls]) => {
+        const pct = Math.round(Math.min(1, Math.max(0.06, (v - 0.84) / 0.34)) * 100);
+        return '<div class="bs-row' + cls + '"><span>' + label + '</span>' +
+          '<b>' + Math.round(v * 100) + '</b>' +
+          '<i><em style="width:' + pct + '%"></em></i></div>';
+      }).join('');
+  }
+
+  paintBlueprint();
+  startBuild();
+}
+
+function startBuild() {
+  if (!document.getElementById('info-build')) return;
+  buildStart = performance.now();
+  buildShown = -1;
+  if (!buildRunning) {
+    buildRunning = true;
+    requestAnimationFrame(paintBuild);
+  }
+}
+
+function paintBuild(now) {
+  const cvs = document.getElementById('info-build');
+  if (!cvs || state.screen !== 'info' || infoTab !== 'workshop') {
+    buildRunning = false;
+    return;
+  }
+  const view = prepCanvas(cvs);
+  if (!view) { buildRunning = false; return; }
+  const { g, w, h } = view;
+  g.clearRect(0, 0, w, h);
+  gridPaper(g, w, h, 18, 'rgba(80, 200, 255, 0.11)');
+
+  const car = RACERS[pickedCar()];
+  const spec = CAR_SHELLS[car.car.body] || CAR_SHELLS.gt;
+  const elapsed = Math.max(0, now - buildStart);
+  const stage = Math.min(BUILD_STEPS.length - 1, Math.floor(elapsed / BUILD_MS));
+  if (stage !== buildShown) {
+    buildShown = stage;
+    const label = document.getElementById('info-build-stage');
+    if (label) label.textContent = BUILD_STEPS[stage];
+  }
+  const fade = Math.min(1, (elapsed - stage * BUILD_MS) / 340);
+
+  g.save();
+  const fit = Math.min(w / 96, h / 50);
+  g.translate(w / 2, h * 0.52);
+  g.scale(fit, fit);
+
+  // a stage fades in over the first third of a second, then holds
+  const layer = (n, draw) => {
+    if (stage < n) return;
+    g.save();
+    g.globalAlpha = stage === n ? fade : 1;
+    draw();
+    g.restore();
+  };
+
+  // 0 — blueprint: dashed body, wheels, cockpit and the centre line
+  g.strokeStyle = 'rgba(120, 235, 255, 0.85)';
+  g.lineWidth = 0.55;
+  g.setLineDash([2.4, 1.8]);
+  g.stroke(spec.path);
+  g.setLineDash([]);
+  g.strokeStyle = 'rgba(120, 235, 255, 0.42)';
+  g.beginPath();
+  for (const [x, y, ww, hh] of spec.wheels) g.rect(x, y, ww, hh);
+  g.rect(spec.cockpit[0], spec.cockpit[1], spec.cockpit[2], spec.cockpit[3]);
+  g.stroke();
+  g.setLineDash([1.4, 1.6]);
+  g.beginPath();
+  g.moveTo(-34, 0);
+  g.lineTo(34, 0);
+  g.stroke();
+  g.setLineDash([]);
+  g.fillStyle = 'rgba(120, 235, 255, 0.6)';
+  g.font = '3.4px ' + FONT;
+  g.fillText('L = ' + (BODY_LENGTH[car.car.body] || 3.1).toFixed(2) + ' m', -32, -14.5);
+
+  // 1 — chassis: two rails, cross members and the cockpit hoop
+  layer(1, () => {
+    g.fillStyle = '#7f93b6';
+    g.beginPath();
+    for (const [x, y, ww, hh] of [[-15, -6.4, 27, 1.5], [-15, 4.9, 27, 1.5]]) {
+      roundPathTo(g, x, y, ww, hh, 0.7);
+    }
+    g.fill();
+    g.fillStyle = '#5f708f';
+    g.beginPath();
+    for (let x = -12; x <= 12; x += 6) roundPathTo(g, x, -6.4, 1.3, 12.8, 0.5);
+    g.fill();
+    g.fillStyle = '#9fb3d4';
+    g.beginPath();
+    roundPathTo(g, spec.cockpit[0] - 0.6, spec.cockpit[1] - 0.6,
+      spec.cockpit[2] + 1.2, spec.cockpit[3] + 1.2, 1);
+    g.fill();
+  });
+
+  // 2 — engine: block, fins and the exhaust pipes
+  layer(2, () => {
+    g.fillStyle = '#c8d6ea';
+    g.beginPath();
+    roundPathTo(g, -12.5, -4.6, 8.2, 9.2, 1.4);
+    g.fill();
+    g.fillStyle = '#8fa2bd';
+    g.beginPath();
+    for (let y = -3.4; y <= 3.4; y += 1.7) roundPathTo(g, -11.6, y - 0.35, 6.4, 0.7, 0.3);
+    g.fill();
+    g.strokeStyle = '#b9c8e0';
+    g.lineWidth = 0.9;
+    g.beginPath();
+    g.moveTo(-12.5, -2.4);
+    g.lineTo(-17.4, -3.4);
+    g.moveTo(-12.5, 2.4);
+    g.lineTo(-17.4, 3.4);
+    g.stroke();
+    g.fillStyle = 'rgba(255, 140, 60, ' + (0.35 + 0.25 * Math.sin(now / 180)) + ')';
+    g.beginPath();
+    g.arc(-13.8, 0, 1.5, 0, TAU);
+    g.fill();
+  });
+
+  // 3 — wheels, with hubs that give them a flick of rotation
+  layer(3, () => {
+    for (const [x, y, ww, hh] of spec.wheels) {
+      g.fillStyle = '#05070e';
+      g.beginPath();
+      roundPathTo(g, x, y, ww, hh, 2.2);
+      g.fill();
+      g.fillStyle = '#dfe9f7';
+      g.beginPath();
+      g.arc(x + ww / 2, y + hh / 2, Math.min(ww, hh) * 0.31, 0, TAU);
+      g.fill();
+      g.strokeStyle = '#5d6f8d';
+      g.lineWidth = 0.5;
+      g.beginPath();
+      g.moveTo(x + ww / 2, y + hh / 2);
+      g.lineTo(x + ww / 2 + Math.cos(now / 320) * ww * 0.3,
+        y + hh / 2 + Math.sin(now / 320) * hh * 0.3);
+      g.stroke();
+    }
+  });
+
+  // 4 — the shell goes on over the top
+  layer(4, () => drawCarShell(g, car, 0));
+
+  // 5 — paint finish: a livery sheen and a slow glow in the car's colour
+  layer(5, () => {
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = 0.16 + 0.09 * Math.sin(now / 320);
+    g.fillStyle = car.color;
+    g.beginPath();
+    g.ellipse(0, 0, 24, 15, 0, 0, TAU);
+    g.fill();
+    g.globalAlpha = 0.5;
+    g.strokeStyle = car.color;
+    g.lineWidth = 0.5;
+    g.beginPath();
+    g.moveTo(-15, -9.6);
+    g.lineTo(9, -9.6);
+    g.stroke();
+  });
+  g.restore();
+
+  // progress bar along the bottom (the stage name is in the caption below)
+  g.fillStyle = 'rgba(160, 240, 255, 0.22)';
+  g.fillRect(12, h - 7, w - 24, 3);
+  g.fillStyle = 'rgba(120, 235, 255, 0.9)';
+  g.fillRect(12, h - 7, (w - 24) * Math.min(1, (stage + fade) / BUILD_STEPS.length), 3);
+
+  if (buildRunning) requestAnimationFrame(paintBuild);
+}
+
+/* ---- the blueprint: the picked car as a wireframe ---- */
+function paintBlueprint() {
+  const cvs = document.getElementById('info-blueprint');
+  if (!cvs) return;
+  const view = prepCanvas(cvs);
+  if (!view) return;
+  const { g, w, h } = view;
+  g.fillStyle = 'rgba(6, 20, 40, 0.9)';
+  g.fillRect(0, 0, w, h);
+  gridPaper(g, w, h, 16, 'rgba(90, 200, 255, 0.13)');
+
+  const pick = pickedCar();
+  const car = RACERS[pick];
+  const spec = CAR_SHELLS[car.car.body] || CAR_SHELLS.gt;
+  const stock = SHELL_STATS[car.car.body] || SHELL_STATS.gt;
+
+  g.save();
+  g.translate(w / 2, h * 0.5);
+  const fit = Math.min(w / 80, h / 44);
+  g.scale(fit, fit);
+
+  g.strokeStyle = 'rgba(120, 235, 255, 0.95)';
+  g.lineWidth = 0.5;
+  g.stroke(spec.path);
+  g.strokeStyle = 'rgba(120, 235, 255, 0.55)';
+  g.beginPath();
+  for (const [x, y, ww, hh] of spec.wheels) g.rect(x, y, ww, hh);
+  g.rect(spec.cockpit[0], spec.cockpit[1], spec.cockpit[2], spec.cockpit[3]);
+  g.stroke();
+  // centre line
+  g.setLineDash([1.6, 1.4]);
+  g.beginPath();
+  g.moveTo(-32, 0);
+  g.lineTo(32, 0);
+  g.stroke();
+  g.setLineDash([]);
+  g.restore();
+
+  g.fillStyle = 'rgba(150, 230, 255, 0.9)';
+  g.font = '600 10.5px ' + FONT;
+  g.fillText(carName(pick).toUpperCase(), 10, 16);
+  g.fillStyle = 'rgba(150, 230, 255, 0.55)';
+  g.fillText('stock \u00b7 top ' + Math.round(stock.speed * 100) + '  \u00b7  acc ' +
+    Math.round(stock.accel * 100) + '  \u00b7  grip ' + Math.round(stock.grip * 100), 10, h - 10);
+}
 
 /* ---------------- wiring ---------------- */
 document.getElementById('btn-play').addEventListener('click', () => {
@@ -2923,13 +3733,11 @@ function careerRow(race, i) {
   const prev = i > 0 ? CAREER_RACES[i - 1] : null;
   const locked = !raceUnlocked(i);
   const badge = locked ? '🔒' : best ? ['🥇', '🥈', '🥉'][best - 1] : '▶';
-  const budget = locked ? raceTries(prev) : 0;
-  const left = locked ? budget - (career.tries[prev.id] || 0) : 0;
   const sub = locked
-    ? 'Win ' + prev.name + (left < budget
-        ? ' · or ' + left + ' more ' + (left === 1 ? 'try' : 'tries')
-        : ' to unlock')
-    : raceTrackName(race) + ' · ' + race.laps + (race.laps > 1 ? ' laps' : ' lap') +
+    ? 'Win ' + prev.name + ' to unlock'
+    : raceTrackName(race) + ' · ' +
+      (race.size >= 0 ? TRACK_SIZES[race.size].name + ' · ' : '') +
+      race.laps + (race.laps > 1 ? ' laps' : ' lap') +
       (best ? ' · best ' + ordinal(best) : '');
   return '<button class="career-race' + (locked ? ' is-locked' : '') + '" type="button" data-race="' + i + '"' +
     (locked ? ' disabled' : '') + '>' +
@@ -3049,6 +3857,11 @@ function openGarage() {
   state.viewRank = Math.floor(currentRung() / RUNGS_PER_RANK);
   garageResetRow.hidden = false;
   garageResetConfirm.hidden = true;
+  const awardBanner = document.getElementById('garage-award');
+  awardBanner.hidden = !(career.pendingAward >= 0);
+  if (!awardBanner.hidden) {
+    awardBanner.textContent = '🏆 Collect your ' + RANKS[career.pendingAward].name + ' trophy';
+  }
   buildShelves();
   renderGarage();
   requestAnimationFrame(paintGarageCar);
@@ -3068,6 +3881,74 @@ function startCareerRace(race) {
   setLaps(race.laps, true);
   startRace(raceTrack(race));
   go('race');
+}
+
+/* ---------------- tiers and the award ceremony ----------------
+   Ten rungs won is a finished tier. The ceremony pays a trophy bonus once, and
+   its button drops the player straight into the first rung of the next tier. */
+function tierCount(rank) {
+  let n = 0;
+  for (let l = 0; l < RUNGS_PER_RANK; l++) {
+    if (career.done[CAREER_RACES[rank * RUNGS_PER_RANK + l].id] === 1) n++;
+  }
+  return n;
+}
+
+function tierWon(rank) {
+  return tierCount(rank) === RUNGS_PER_RANK;
+}
+
+/* the rung the player is on: the furthest one the ladder has opened */
+function rungInPlay() {
+  let last = 0;
+  for (let i = 1; i < CAREER_RACES.length && raceUnlocked(i); i++) last = i;
+  return last;
+}
+
+function awardGold(rank) {
+  return 40 + 20 * rank;
+}
+
+function openAward() {
+  const rank = career.pendingAward;
+  if (!(rank >= 0 && rank < RANKS.length)) {
+    go('garage');
+    return;
+  }
+  const tier = RANKS[rank];
+  const next = RANKS[rank + 1];
+  const last = rank === RANKS.length - 1;
+  const racer = RACERS[career.racer] || RACERS[0];
+  const gold = awardGold(rank);
+
+  if (!career.awards[rank]) {
+    career.gold += gold;
+    career.awards[rank] = 1;
+    saveCareer();
+  }
+
+  document.getElementById('award-rosette').textContent = last ? '👑' : '🏆';
+  document.getElementById('award-eyebrow').textContent = last ? 'The Glow Line is yours' : 'Tier complete';
+  document.getElementById('award-rank').textContent = tier.name;
+  document.getElementById('award-line').textContent = last
+    ? racer.name + ' has won all ten ' + tier.name + ' rungs and climbed the whole Glow Line. ' +
+      'There is nobody left above them.'
+    : racer.name + ' has won all ten ' + tier.name + ' rungs. The gate to ' + next.name + ' is open.';
+  document.getElementById('award-stats').innerHTML =
+    '<div class="stat"><b>' + RUNGS_PER_RANK + '/' + RUNGS_PER_RANK + '</b><span>rungs won</span></div>' +
+    '<div class="stat"><b>' + (rank + 1) + '/' + RANKS.length + '</b><span>tier</span></div>' +
+    '<div class="stat"><b>' + gold + '</b><span>gold bonus</span></div>';
+  document.getElementById('award-gold').textContent = '🪙 +' + gold + ' gold for the trophy';
+  document.getElementById('award-tracks').innerHTML = CAREER_RACES
+    .slice(rank * RUNGS_PER_RANK, rank * RUNGS_PER_RANK + RUNGS_PER_RANK)
+    .map((r) => '<span class="award-track">' + raceTrackName(r) + '</span>').join('');
+  document.getElementById('award-next').textContent = last
+    ? 'Back to the garage ›'
+    : 'On to ' + next.name + ' ›';
+
+  Sound.ensure();
+  Sound.win();
+  go('award');
 }
 
 function startCup(cup) {
@@ -3207,7 +4088,6 @@ function startNewCareer() {
   career.ups = {};
   career.done = {};
   career.cups = {};
-  career.tries = {};
   career.racer = 0;
   career.setup = false;
   saveCareer();
@@ -3360,6 +4240,29 @@ document.getElementById('btn-again').addEventListener('click', () => {
     go('garage');
   } else {
     startCareerRace(run.race);
+  }
+});
+
+document.getElementById('btn-award').addEventListener('click', () => {
+  Sound.click();
+  openAward();
+});
+
+document.getElementById('garage-award').addEventListener('click', () => {
+  Sound.click();
+  openAward();
+});
+
+/* the ceremony hands the player the next tier's opening race */
+document.getElementById('award-next').addEventListener('click', () => {
+  Sound.click();
+  const rank = career.pendingAward;
+  career.pendingAward = -1;
+  saveCareer();
+  if (rank >= 0 && rank + 1 < RANKS.length) {
+    startCareerRace(CAREER_RACES[(rank + 1) * RUNGS_PER_RANK]);
+  } else {
+    go('garage');
   }
 });
 
