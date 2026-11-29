@@ -17,8 +17,9 @@
       <h1 class="logo"><span class="logo-a">Zoom</span><span class="logo-b">Zac</span><sup class="tm">™</sup></h1>
       <p class="tagline">Pick your racer, pick a world, and zoom to the finish line!</p>
       <div class="roster-strip" id="title-roster" aria-hidden="true"></div>
-      <button class="btn btn-xl" data-go="racer">▶ Play</button>
-      <p class="ages">Ages 4–10 · choose your laps · brake for the corners, hold the speed</p>
+      <button class="btn btn-xl" id="btn-play">▶ Play</button>
+      <button class="btn btn-career" id="btn-career">🏆 Be the Racer</button>
+      <p class="ages">Ages 4–10 · choose your laps · lift for the corners, hold the speed</p>
       <a class="arcade-link" href="https://hudmebac.github.io/zanyarcadecompany/" target="_blank" rel="noopener noreferrer">← Back to the arcade</a>
     </div>
   </section>
@@ -48,6 +49,34 @@
       <span class="laps-note" id="laps-note">A quick race</span>
     </div>
     <div class="grid grid-tracks" id="track-grid"></div>
+    <button class="builder-open" type="button" id="btn-open-builder">
+      <span class="builder-open-icon">🔧</span> Build your own track
+    </button>
+  </section>
+
+  <!-- ============ TRACK BUILDER ============ -->
+  <section class="screen" id="screen-builder">
+    <div class="screen-head">
+      <button class="btn btn-ghost" data-go="track">‹ Back</button>
+      <h2>Build your track</h2>
+      <button class="btn btn-go" id="btn-builder-race" disabled>Race! ⚡</button>
+    </div>
+    <div class="builder">
+      <div class="builder-side">
+        <div class="builder-svg" id="builder-svg"></div>
+        <p class="builder-stats" id="builder-stats">Tap a box beside the green S</p>
+        <div class="builder-tools">
+          <button class="btn btn-ghost" type="button" id="btn-builder-undo">↶ Undo</button>
+          <button class="btn btn-ghost" type="button" id="btn-builder-clear">✕ Clear</button>
+        </div>
+      </div>
+      <div class="builder-main">
+        <div class="builder-sizes" id="builder-sizes" role="group" aria-label="Board size"></div>
+        <div class="builder-board-wrap" id="builder-board-wrap">
+          <canvas id="builder-board"></canvas>
+        </div>
+      </div>
+    </div>
   </section>
 
   <!-- ============ RACE ============ -->
@@ -66,7 +95,6 @@
       </div>
 
       <div class="touch-controls">
-        <button class="pedal pedal-brake" id="btn-brake" aria-label="Brake">Brake<small>hold</small></button>
         <button class="pedal pedal-gas" id="btn-gas" aria-label="Accelerate">Gas<small>hold</small></button>
       </div>
 
@@ -78,7 +106,7 @@
         </div>
       </div>
     </div>
-    <p class="hint">Hold <kbd>Up</kbd> or <kbd>Space</kbd> for gas · <kbd>Down</kbd> to brake · <kbd>Esc</kbd> to pause</p>
+    <p class="hint">Hold <kbd>Up</kbd> or <kbd>Space</kbd> for gas · let go to slow down · <kbd>Esc</kbd> to pause</p>
   </section>
 
   <!-- ============ RESULTS ============ -->
@@ -87,15 +115,111 @@
       <div class="result-emoji" id="result-emoji">🥇</div>
       <h2 id="result-title">You win!</h2>
       <p id="result-sub">Zoom-tastic driving!</p>
+      <p class="result-gold" id="result-gold" hidden></p>
+      <p class="result-cup" id="result-cup" hidden></p>
       <div class="result-stats">
         <div class="stat"><b id="result-place">1st</b><span>place</span></div>
         <div class="stat"><b id="result-time">0.0s</b><span>time</span></div>
         <div class="stat"><b id="result-lap">0.0s</b><span>best lap</span></div>
       </div>
       <div class="result-actions">
+        <button class="btn btn-go" id="btn-nextrace" hidden>Next race ›</button>
         <button class="btn btn-go" id="btn-again">Race again</button>
         <button class="btn" id="btn-newtrack">New world</button>
+        <button class="btn btn-ghost" id="btn-garage" data-go="garage" hidden>🔧 Garage</button>
         <button class="btn btn-ghost" data-go="title">Home</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ BE THE RACER / SETUP ============ -->
+  <section class="screen" id="screen-setup">
+    <div class="screen-head">
+      <button class="btn btn-ghost" data-go="title">‹ Back</button>
+      <h2>Be the Racer</h2>
+      <div class="gold-chip" title="Gold tokens"><span>🪙</span><b id="setup-gold">350</b></div>
+    </div>
+
+    <div class="setup">
+      <p class="setup-step" id="setup-step">Step 1 of 2 · Pick your racer</p>
+      <p class="setup-note" id="setup-note">Who is driving your career?</p>
+      <div class="setup-grid" id="setup-racers"></div>
+      <div class="setup-grid setup-cars" id="setup-cars" hidden></div>
+      <div class="setup-actions">
+        <button class="btn btn-ghost" id="setup-back" hidden>‹ Racer</button>
+        <button class="btn btn-go" id="setup-next" disabled>Next ›</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ BE THE RACER / GARAGE ============ -->
+  <section class="screen" id="screen-garage">
+    <div class="screen-head">
+      <button class="btn btn-ghost" data-go="title">‹ Back</button>
+      <h2>Be the Racer</h2>
+      <div class="gold-chip" title="Gold tokens"><span>🪙</span><b id="garage-gold">350</b></div>
+    </div>
+
+    <div class="garage">
+      <div class="garage-panel garage-driver">
+        <span class="garage-avatar" id="garage-avatar">🐆</span>
+        <div class="garage-driver-text">
+          <b id="garage-racer-name">Zac</b>
+          <small id="garage-racer-theme">Savanna · the Cheetah</small>
+        </div>
+        <div class="garage-strip garage-racers" id="garage-racers"></div>
+      </div>
+
+      <div class="garage-stage">
+        <canvas id="garage-car"></canvas>
+      </div>
+
+      <div class="garage-plate">
+        <b id="garage-car-name">Savanna Buggy</b>
+        <span id="garage-car-tag">fitted · ready to race</span>
+      </div>
+
+      <div class="garage-bars" id="garage-bars"></div>
+
+      <div class="garage-panel">
+        <h3>Career</h3>
+        <div class="career-list" id="garage-career"></div>
+      </div>
+
+      <div class="garage-panel">
+        <h3>Tournaments</h3>
+        <div class="career-cups" id="garage-cups"></div>
+      </div>
+
+      <div class="garage-panel">
+        <div class="panel-head">
+          <h3>Your cars</h3>
+          <span class="panel-note" id="garage-car-count"></span>
+        </div>
+        <div class="garage-strip" id="garage-cars"></div>
+      </div>
+
+      <div class="garage-panel">
+        <div class="panel-head">
+          <h3>Shop</h3>
+          <span class="panel-note">🪙 <b id="garage-shop-gold">350</b></span>
+        </div>
+        <div class="shop-grid" id="garage-shop"></div>
+      </div>
+
+      <div class="garage-panel">
+        <div class="panel-head">
+          <h3>Career save</h3>
+          <span class="panel-note" id="garage-progress"></span>
+        </div>
+        <div id="garage-reset-row">
+          <button class="btn btn-ghost" id="garage-reset">↺ Start a new career</button>
+        </div>
+        <div class="reset-confirm" id="garage-reset-confirm" hidden>
+          <p>Start over? Your gold, cars and trophies go back to the beginning.</p>
+          <button class="btn btn-go" id="garage-reset-yes">Yes, start over</button>
+          <button class="btn btn-ghost" id="garage-reset-no">Keep going</button>
+        </div>
       </div>
     </div>
   </section>
