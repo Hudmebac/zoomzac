@@ -2910,6 +2910,10 @@ window.addEventListener('resize', () => {
     paintCarArts(document.getElementById('info-body'));
     paintBlueprint();
   }
+  if (state.screen === 'info' && infoTab === 'racers') {
+    racerArt.length = 0;
+    startRacerArts();
+  }
 });
 
 document.getElementById('btn-open-builder').addEventListener('click', () => {
@@ -3125,6 +3129,7 @@ function showInfoTab(id, keepScroll) {
     startBuild();
   }
   if (id === 'circuits') paintAtlas();
+  if (id === 'racers') startRacerArts();
 }
 
 /* ---------------- the circuits atlas ----------------
@@ -3195,6 +3200,203 @@ function paintAtlas() {
   box.innerHTML = groups.join('');
 }
 
+/* ---------------- racer portraits ----------------
+   Each racer in the files gets a small looping scene rather than a still: the
+   racer large and bobbing, their car running the rails below with a trail in
+   their own livery. The glyph, the car and the backdrop are painted once into
+   offscreen canvases, so a frame is a clear and a handful of blits. */
+const racerArt = [];
+let racerRaf = 0;
+
+const CALM_QUERY = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+function calmMotion() {
+  return !!(CALM_QUERY && CALM_QUERY.matches);
+}
+
+function buildRacerArt(car, w, h) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const layer = (lw, lh) => {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(lw * dpr));
+    c.height = Math.max(1, Math.round(lh * dpr));
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { c, g };
+  };
+
+  // the car decides the lane: the band starts just above its roof, so the car
+  // always sits on the tarmac instead of hanging over the edge
+  const carW = Math.min(w * 0.44, h * 0.66);
+  const carH = carW * 0.72;
+  const cy = h * 0.92 - carH * 0.5;
+  const laneTop = cy - carH * 0.6;
+  const laneY = cy + carH * 0.6;
+
+  // backdrop: a night panel, a wash in the racer's colour, and the lane
+  const back = layer(w, h);
+  const bg = back.g;
+  const wash = bg.createLinearGradient(0, 0, 0, h);
+  wash.addColorStop(0, '#0b1428');
+  wash.addColorStop(1, '#050a16');
+  bg.fillStyle = wash;
+  bg.fillRect(0, 0, w, h);
+  const glow = bg.createRadialGradient(w * 0.24, h * 0.4, 2, w * 0.24, h * 0.4, w * 0.5);
+  glow.addColorStop(0, hexA(car.color, 0.32));
+  glow.addColorStop(1, hexA(car.color, 0));
+  bg.fillStyle = glow;
+  bg.fillRect(0, 0, w, h);
+  bg.fillStyle = 'rgba(7, 13, 26, 0.85)';
+  bg.fillRect(0, laneTop, w, h - laneTop);
+  bg.strokeStyle = 'rgba(150, 220, 255, 0.2)';
+  bg.lineWidth = 1.2;
+  bg.beginPath();
+  bg.moveTo(0, laneTop);
+  bg.lineTo(w, laneTop);
+  bg.stroke();
+
+  // the racer: one big glyph in its own bitmap, so the scene stays crisp
+  const size = Math.round(Math.min(h * 0.6, w * 0.3));
+  const box = size * 1.5;
+  const face = layer(box, box);
+  face.g.font = size + 'px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+  face.g.textAlign = 'center';
+  face.g.textBaseline = 'middle';
+  face.g.fillText(car.emoji, box / 2, size * 0.56);
+
+  // the car, at the size the strip can carry: the shell is about 37 units long
+  const body = layer(carW, carH);
+  body.g.translate(carW / 2, carH * 0.5);
+  body.g.scale(carW / 37, carW / 37);
+  drawCarShell(body.g, car, 0);
+
+  return { w, h, cy, laneY, bg: back.c, face: face.c, faceBox: box, car: body.c, carW, carH };
+}
+
+/* the trail is the racer's own livery: a flame car leaves fire, a wave car
+   leaves water, a checker car throws little flags back at the field */
+function racerTrail(g, car, x, y, t, i) {
+  const style = (car.car && car.car.livery) || 'stripe';
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  if (style === 'flame') {
+    for (let k = 0; k < 4; k++) {
+      const len = 14 + 12 * Math.abs(Math.sin(t * 7 + k * 1.3 + i));
+      g.fillStyle = hexA(car.color, 0.3 + 0.16 * Math.sin(t * 6 + k));
+      g.beginPath();
+      g.moveTo(x, y - 4);
+      g.lineTo(x - len, y - 4 + Math.sin(t * 5 + k) * 2.5);
+      g.lineTo(x, y + 3);
+      g.closePath();
+      g.fill();
+    }
+  } else if (style === 'wave') {
+    g.strokeStyle = hexA(car.color, 0.55);
+    g.lineWidth = 1.5;
+    for (let k = -1; k <= 1; k++) {
+      g.beginPath();
+      for (let d = 0; d <= 26; d += 4) {
+        const yy = y + k * 5.5 + Math.sin((d + t * 90) / 7) * 2;
+        if (!d) g.moveTo(x - d, yy);
+        else g.lineTo(x - d, yy);
+      }
+      g.stroke();
+    }
+  } else if (style === 'dots') {
+    for (let k = 0; k < 5; k++) {
+      const d = 8 + ((t * 52 + k * 13 + i * 7) % 32);
+      g.fillStyle = hexA(car.color, Math.max(0, 0.55 - d / 70));
+      g.beginPath();
+      g.arc(x - d, y + Math.sin(d * 0.4 + t * 4) * 4, 1.4 + d / 28, 0, TAU);
+      g.fill();
+    }
+  } else if (style === 'checker') {
+    for (let k = 0; k < 6; k++) {
+      const d = 6 + ((t * 66 + k * 9 + i * 5) % 30);
+      g.fillStyle = k % 2 ? 'rgba(255, 255, 255, 0.42)' : 'rgba(8, 14, 26, 0.75)';
+      g.fillRect(x - d, y - 2, 4, 4);
+    }
+  } else {
+    for (let k = 0; k < 4; k++) {
+      const ph = (t * 1.5 + k * 0.27 + i * 0.11) % 1;
+      const len = 12 + 15 * ph;
+      g.strokeStyle = hexA(car.color, 0.5 * (1 - ph));
+      g.lineWidth = 2 - ph;
+      g.beginPath();
+      g.moveTo(x - 3 - len * ph, y + (k - 1.5) * 4.5);
+      g.lineTo(x - 3 - len * (ph + 0.4), y + (k - 1.5) * 4.5);
+      g.stroke();
+    }
+  }
+  g.restore();
+}
+
+function paintRacerArt(cvs, i, now) {
+  const view = prepCanvas(cvs);
+  if (!view) return;
+  const { g, w, h } = view;
+  const car = RACERS[i];
+  let art = racerArt[i];
+  if (!art || art.w !== w || art.h !== h) art = racerArt[i] = buildRacerArt(car, w, h);
+  const t = now / 1000;
+
+  g.clearRect(0, 0, w, h);
+  g.drawImage(art.bg, 0, 0, w, h);
+
+  const cx = w * 0.66;
+  const cy = art.cy + Math.sin(t * 5.2 + i * 1.7) * 1.2;
+
+  // lane markings scroll under a car that stays put: speed, no jump cut
+  g.save();
+  g.strokeStyle = hexA(car.color, 0.55);
+  g.lineWidth = 1.4;
+  const gap = 26;
+  const off = (t * 150) % gap;
+  for (let x = -gap + off; x < w + gap; x += gap) {
+    g.globalAlpha = 0.25 + 0.3 * Math.abs(Math.sin((x + t * 150) / 34));
+    g.beginPath();
+    g.moveTo(x, art.laneY);
+    g.lineTo(x + 11, art.laneY);
+    g.stroke();
+  }
+  g.restore();
+
+  // a soft shadow keeps the car on the tarmac rather than floating over it
+  g.fillStyle = 'rgba(0, 0, 0, 0.4)';
+  g.beginPath();
+  g.ellipse(cx, cy + art.carH * 0.42, art.carW * 0.36, art.carH * 0.1, 0, 0, TAU);
+  g.fill();
+
+  racerTrail(g, car, cx - art.carW * 0.44, cy + art.carH * 0.06, t, i);
+
+  g.save();
+  g.translate(cx, cy);
+  g.rotate(Math.sin(t * 2.1 + i) * 0.02);
+  g.drawImage(art.car, -art.carW / 2, -art.carH / 2, art.carW, art.carH);
+  g.restore();
+
+  // the racer, bobbing to the beat of their own engine
+  const fs = art.faceBox;
+  g.drawImage(art.face, w * 0.2 - fs / 2,
+    h * 0.4 + Math.sin(t * 3.4 + i * 0.9) * 2.2 - fs / 2, fs, fs);
+}
+
+function startRacerArts() {
+  if (racerRaf) return;
+  // paint the still frame now, so the tab is never blank, then keep going
+  paintRacerArts(performance.now());
+}
+
+function paintRacerArts(now) {
+  racerRaf = 0;
+  const body = document.getElementById('info-body');
+  const cards = body ? body.querySelectorAll('[data-racer-art]') : [];
+  if (!cards.length || state.screen !== 'info' || infoTab !== 'racers') return;
+  for (const cvs of cards) paintRacerArt(cvs, Number(cvs.dataset.racerArt), now);
+  // one still frame is all a player who asked for less motion wants
+  if (!calmMotion()) racerRaf = requestAnimationFrame(paintRacerArts);
+}
+
 function renderInfo() {
   const body = document.getElementById('info-body');
   const classic = TRACKS.map((t, i) => {
@@ -3209,7 +3411,7 @@ function renderInfo() {
 
   const racers = RACERS.map((r, i) =>
     infoCard('info-racer',
-      '<span class="ir-emoji">' + r.emoji + '</span>' +
+      '<canvas class="ir-art" data-racer-art="' + i + '" aria-hidden="true"></canvas>' +
       '<b>' + r.name + '</b>' +
       '<small>' + r.species + ' \u00b7 ' + r.theme + ' \u00b7 ' + carName(i) + '</small>' +
       '<p>' + RACER_BIOS[i] + '</p>')
