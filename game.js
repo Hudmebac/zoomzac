@@ -116,33 +116,195 @@ const SHELL_PRICE = {
   gt: 520, formula: 820, buggy: 380, truck: 300,
   wedge: 700, classic: 340, kart: 460, hover: 640,
 };
-const UP_COST = [100, 200, 400];
-/* one level of tuning is worth a full step: the last rungs are paced so that a
-   single bought level is what unlocks them */
-const UP_STEP = 0.1;
-const GOLD_WIN = [25, 12, 6];
+/* ---------------- the ladder ----------------
+   Fifteen ranks of ten rungs: 150 races from Bronze I to Ascendant X. The five
+   hand-built circuits open Bronze; every rung after that gets its own generated
+   layout, and each rank loses a little corner radius so the top of the ladder
+   rewards a properly tuned car. */
+const RANKS = [
+  { name: 'Bronze',      color: '#d4904a' },
+  { name: 'Silver',      color: '#cfdae8' },
+  { name: 'Gold',        color: '#ffd257' },
+  { name: 'Platinum',    color: '#a8ecff' },
+  { name: 'Emerald',     color: '#4be08c' },
+  { name: 'Sapphire',    color: '#5b8cff' },
+  { name: 'Ruby',        color: '#ff5a72' },
+  { name: 'Diamond',     color: '#d8f4ff' },
+  { name: 'Master',      color: '#ff9f43' },
+  { name: 'Grandmaster', color: '#e070ff' },
+  { name: 'Elite',       color: '#ff3fbf' },
+  { name: 'Champion',    color: '#ff6a2b' },
+  { name: 'Legend',      color: '#ffe066' },
+  { name: 'Mythic',      color: '#b57bff' },
+  { name: 'Ascendant',   color: '#8ffaff' },
+];
+const LEVEL_NAMES = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+const RUNGS_PER_RANK = LEVEL_NAMES.length;
+const TOTAL_RUNGS = RANKS.length * RUNGS_PER_RANK;
+
+/* ten steps a part: enough headroom for the long ladder to keep asking. The
+   steps are not equal — these tracks are decided in the corners, so cornering
+   is the part that carries a long career, while top speed stays a small edge
+   so a fully tuned car does not simply drive away on the straights */
+const UP_STEPS = [0.04, 0.06, 0.09];
+const UP_MAX = 10;
+const UP_COST = [100, 150, 250, 400, 600, 850, 1150, 1500, 1900, 2400];
+function upCost(level) {
+  return UP_COST[Math.max(0, Math.min(UP_COST.length - 1, level))];
+}
 const SAVE_KEY = 'zoomzac.career.v1';
 
-/* the ladder: each race unlocks the next one when it has been finished */
-const CAREER_RACES = [
-  { id: 'dash',   name: 'Speedway Dash',    world: 0, laps: 1, pace: 1.0,  tries: 2 },
-  { id: 'round',  name: 'Roundabout Run',   world: 1, laps: 1, pace: 1.02, tries: 3 },
-  { id: 'clip',   name: 'Paperclip Park',   world: 2, laps: 2, pace: 1.04, tries: 3 },
-  { id: 'twin',   name: 'Twin Bend Trophy', world: 3, laps: 2, pace: 1.045, tries: 3 },
-  { id: 'lagoon', name: 'Lagoon Loop',      world: 4, laps: 3, pace: 1.055, tries: 3 },
-];
+/* ---------------- generated circuits ----------------
+   A seeded ring of corners with jittered angles and radii: star-shaped about
+   its centre, so it can never cross itself, and each corner is rounded as far
+   as the two straights either side of it allow. */
+const THEME_ORDER = ['dino', 'space', 'pirate', 'jungle', 'sea'];
+const MAP_FIRST = ['Sharp', 'Neon', 'Coral', 'Frost', 'Vortex', 'Cinder', 'Glacier',
+  'Mirage', 'Comet', 'Basalt', 'Amber', 'Quartz', 'Solar', 'Lunar', 'Tidal'];
+const MAP_LAST = ['Ring', 'Circuit', 'Loop', 'Run', 'Park', 'Bowl', 'Sprint', 'Trail', 'Mile', 'Runway'];
+
+function seededRng(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* a ring is only usable if it goes round once: a star-shaped polygon with a
+   couple of very sharp reflex corners wraps a turn past half a circle and stops
+   closing, so the wobble is damped until every seeded ring closes cleanly */
+function ringTurns(verts) {
+  const n = verts.length;
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const p = verts[(i - 1 + n) % n];
+    const c = verts[i];
+    const q = verts[(i + 1) % n];
+    let d = Math.atan2(q[1] - c[1], q[0] - c[0]) - Math.atan2(c[1] - p[1], c[0] - p[0]);
+    while (d > Math.PI) d -= TAU;
+    while (d < -Math.PI) d += TAU;
+    total += d;
+  }
+  return total;
+}
+
+function ringVerts(seed, corners, wobble) {
+  const rnd = seededRng(seed);
+  const step = TAU / corners;
+  const phase = rnd() * TAU;
+  const phase2 = rnd() * TAU;
+  const verts = [];
+  let a = rnd() * TAU;
+  for (let i = 0; i < corners; i++) {
+    const r = 1 + wobble * Math.sin(2 * a + phase) + wobble * 0.55 * Math.sin(3 * a + phase2);
+    verts.push([Math.cos(a) * 430 * r, Math.sin(a) * 330 * r]);
+    a += step * (0.8 + rnd() * 0.4);
+  }
+  return verts;
+}
+
+function generatedShape(seed, corners, tight) {
+  const wobble = 0.05 + (seed % 7) * 0.009;
+  let verts = ringVerts(seed, corners, wobble);
+  for (const damp of [1, 0.5, 0.25, 0]) {
+    verts = ringVerts(seed, corners, wobble * damp);
+    if (Math.abs(Math.abs(ringTurns(verts)) - TAU) < 0.02) break;
+  }
+  const edges = verts.map((v, i) => {
+    const q = verts[(i + 1) % corners];
+    return Math.hypot(q[0] - v[0], q[1] - v[1]);
+  });
+  const radii = verts.map((v, i) => {
+    const p = verts[(i - 1 + corners) % corners];
+    const q = verts[(i + 1) % corners];
+    const inA = Math.atan2(v[1] - p[1], v[0] - p[0]);
+    const outA = Math.atan2(q[1] - v[1], q[0] - v[0]);
+    let d = outA - inA;
+    while (d > Math.PI) d -= TAU;
+    while (d < -Math.PI) d += TAU;
+    // the two straights either side share the bend, so never spend more than a
+    // third of the shorter one on it
+    const shortest = Math.min(edges[(i - 1 + corners) % corners], edges[i]);
+    const cap = (0.34 * shortest) / Math.max(0.2, Math.abs(Math.tan(d / 2)));
+    // never tighter than a Twin Bend hairpin: with a 56px half-width a bend
+    // much tighter than this folds the ribbon over itself
+    return Math.max(80, Math.min(shortest * tight, cap, 230));
+  });
+  return roundedPolygon(verts, radii);
+}
+
+function generatedTrack(seed, i, rank, level) {
+  const corners = Math.min(13, 5 + Math.floor(rank * 0.55) + (level >= 5 ? 1 : 0));
+  const tight = Math.max(0.22, 0.34 - rank * 0.01);
+  return {
+    id: 'map-' + seed,
+    name: MAP_FIRST[i % MAP_FIRST.length] + ' ' +
+      MAP_LAST[Math.floor(i / MAP_FIRST.length) % MAP_LAST.length],
+    pack: RANKS[rank].name + ' Pack',
+    blurb: corners + ' corners, ' + (tight < 0.24 ? 'tight bends' : 'open sweeps'),
+    theme: THEME_ORDER[rank % THEME_ORDER.length],
+    narrow: true, // generated loops can pinch, so the ribbon narrows to match
+    shape: () => generatedShape(seed, corners, tight),
+  };
+}
+
+/* Bronze keeps the paces measured on the five hand-built circuits; after that
+   every rank adds a little corner speed, up to a rival car 25% quicker. */
+const FIRST_IDS = ['dash', 'round', 'clip', 'twin', 'lagoon'];
+const BRONZE_PACE = [1.0, 1.02, 1.04, 1.045, 1.055];
+
+function ladderPace(i) {
+  if (i < BRONZE_PACE.length) return BRONZE_PACE[i];
+  const t = (i - BRONZE_PACE.length) / (TOTAL_RUNGS - BRONZE_PACE.length - 1);
+  // the purse buys tuning quicker early than late, so the rivals climb fast to
+  // begin with and then hold a little above a well-tuned car to the top
+  return 1.055 + 0.305 * Math.sqrt(t);
+}
+
+const CAREER_RACES = (() => {
+  const out = [];
+  for (let rank = 0; rank < RANKS.length; rank++) {
+    for (let level = 0; level < RUNGS_PER_RANK; level++) {
+      const i = rank * RUNGS_PER_RANK + level;
+      const hand = i < FIRST_IDS.length;
+      out.push({
+        id: hand ? FIRST_IDS[i] : 'r' + (i + 1),
+        name: RANKS[rank].name + ' ' + LEVEL_NAMES[level],
+        rank,
+        level,
+        world: hand ? i : -1,
+        track: hand ? null : generatedTrack(101 + i * 17, i, rank, level),
+        laps: hand ? [1, 1, 2, 2, 3][i] : 1 + Math.min(2, Math.floor(rank / 5)),
+        pace: ladderPace(i),
+        tries: i === 0 ? 2 : 3,
+      });
+    }
+  }
+  return out;
+})();
+
 /* pace is the rivals' car: 1 is the stock grid. Each ladder race carries its
    own, so the top of the ladder can be tuned against what an upgraded car can
    do; the cups add a step per round on top of theirs. */
 const CUPS = [
-  { id: 'neon',  name: 'Neon Cup',  worlds: [0, 1, 3], laps: 2, need: 2, prize: 50,   runner: 20, pace: 1.02, step: 0.02 },
-  { id: 'grand', name: 'Grand Prix', worlds: [2, 4, 0], laps: 3, need: 5, prize: 100,  runner: 40, pace: 1.08, step: 0.02 },
+  { id: 'neon',  name: 'Neon Cup',  worlds: [0, 1, 3], laps: 2, need: 10, prize: 50,  runner: 20, pace: 1.02, step: 0.02 },
+  { id: 'grand', name: 'Grand Prix', worlds: [2, 4, 0], laps: 3, need: 40, prize: 100, runner: 40, pace: 1.08, step: 0.02 },
 ];
 /* a rung opens on a win, or after `tries` finishes of the one before it, so a
-   player who keeps finishing third still moves on. The count rises with the
-   rung: the opener is won first time by almost everyone, the middle races take
-   a few attempts, and the last two need an upgraded car. */
+   player who keeps finishing third still moves on. With 150 rungs the fallback
+   is what keeps the long ladder moving. */
 const RACE_TRIES = 3;
+
+/* the purse climbs with the rank, so ten rungs of it pay for a tuning step */
+function raceGold(race, place, clean) {
+  const rank = race ? race.rank : 0;
+  const purse = [20 + 6 * rank, 10 + 3 * rank, 5 + rank][Math.max(0, Math.min(2, place - 1))];
+  return purse + (clean ? 4 + rank : 0);
+}
 function raceTries(race) {
   return race.tries || RACE_TRIES;
 }
@@ -158,15 +320,15 @@ function carPrice(i) {
 function carLevels(i) {
   const l = career.ups[i];
   if (!Array.isArray(l)) return [0, 0, 0];
-  return [0, 1, 2].map((k) => Math.max(0, Math.min(3, l[k] | 0)));
+  return [0, 1, 2].map((k) => Math.max(0, Math.min(UP_MAX, l[k] | 0)));
 }
 function carStats(i) {
   const base = SHELL_STATS[RACERS[i].car.body] || SHELL_STATS.gt;
   const lv = carLevels(i);
   return {
-    speed: base.speed * (1 + UP_STEP * lv[0]),
-    accel: base.accel * (1 + UP_STEP * lv[1]),
-    grip: base.grip * (1 + UP_STEP * lv[2]),
+    speed: base.speed * (1 + UP_STEPS[0] * lv[0]),
+    accel: base.accel * (1 + UP_STEPS[1] * lv[1]),
+    grip: base.grip * (1 + UP_STEPS[2] * lv[2]),
   };
 }
 
@@ -327,6 +489,7 @@ const state = {
   laps: 3,
   mode: 'quick',
   run: null, // the career race or cup in progress
+  viewRank: null, // which rank the garage ladder is showing
 };
 
 let race = null;
@@ -583,7 +746,7 @@ function buildTrack(def) {
   let tightest = 0;
   for (let i = 0; i < count; i++) tightest = Math.max(tightest, Math.abs(raw[i]));
   const bendR = tightest > 0 ? 1 / tightest : 999;
-  const half = def.fineGrid ? Math.max(9, Math.min(HALF, bendR * 0.8)) : HALF;
+  const half = def.fineGrid || def.narrow ? Math.max(9, Math.min(HALF, bendR * 0.8)) : HALF;
   tr.half = half;
   tr.lanes = LANES.map((lane) => lane * (half / HALF));
   tr.carScale = Math.max(0.16, Math.min(CAR_SCALE, CAR_SCALE * (half / HALF)));
@@ -904,8 +1067,8 @@ function pickRivals() {
   return [first, pool[Math.floor(Math.random() * pool.length)]];
 }
 
-function startRace() {
-  const track = activeTrack();
+function startRace(track) {
+  const tr = track || activeTrack();
   const [rivalA, rivalB] = pickRivals();
 
   const grid = rivalTune(rivalPace());
@@ -917,7 +1080,7 @@ function startRace() {
   ];
 
   race = {
-    track,
+    track: tr,
     cam: { x: CX, y: CY },
     phase: 'countdown',
     countdown: 3,
@@ -2176,7 +2339,7 @@ function showResults() {
   if (careerMode) {
     // every career race pays a purse; a spin-free run pays a bonus on top
     const clean = p.spins === 0;
-    const purse = GOLD_WIN[Math.min(2, place - 1)] + (clean ? 4 : 0);
+    const purse = raceGold(run && run.kind === 'race' ? run.race : null, place, clean);
     career.gold += purse;
     goldEl.hidden = false;
     goldEl.textContent = '🪙 +' + purse + ' gold' + (clean ? ' · clean race bonus' : '');
@@ -2590,6 +2753,12 @@ builderBoard.addEventListener('pointermove', (e) => {
 
 window.addEventListener('resize', () => {
   if (state.screen === 'builder') updateBuilder();
+  if (state.screen === 'setup') paintSetupCars();
+  if (state.screen === 'garage') {
+    paintGarageCar();
+    paintCarArts(garageCarsEl);
+    paintCarArts(garageShopEl);
+  }
 });
 
 document.getElementById('btn-open-builder').addEventListener('click', () => {
@@ -2660,6 +2829,7 @@ const garageRacersEl = document.getElementById('garage-racers');
 const garageCarsEl = document.getElementById('garage-cars');
 const garageShopEl = document.getElementById('garage-shop');
 const garageCareerEl = document.getElementById('garage-career');
+const garageRanksEl = document.getElementById('garage-ranks');
 const garageCupsEl = document.getElementById('garage-cups');
 const garageBarsEl = document.getElementById('garage-bars');
 const garageGoldEl = document.getElementById('garage-gold');
@@ -2676,11 +2846,15 @@ const garageResetRow = document.getElementById('garage-reset-row');
 const garageResetConfirm = document.getElementById('garage-reset-confirm');
 
 function statPct(v) {
-  return Math.round(Math.max(6, Math.min(100, ((v - 0.8) / 0.52) * 100)));
+  // ten tuning steps can double a part, so the bar is square-rooted to keep the
+  // stock cars readable instead of leaving them all in the first fifth
+  const t = Math.max(0, Math.min(1, (v - 0.8) / 1.2));
+  return Math.round(Math.max(6, 100 * Math.sqrt(t)));
 }
 
-function paintGarageCar() {
-  const cvs = garageCanvas;
+/* the car itself, drawn into any canvas: the garage stage and each card on the
+   first-car picker use the same painter so a car looks the same in both */
+function paintCarPreview(cvs, car) {
   const w = cvs.clientWidth;
   const h = cvs.clientHeight;
   if (!w || !h) return;
@@ -2692,21 +2866,56 @@ function paintGarageCar() {
   const g = cvs.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
-  const car = RACERS[career.fitted] || RACERS[0];
-  const glow = g.createRadialGradient(w / 2, h * 0.6, 12, w / 2, h * 0.6, Math.max(w * 0.42, 120));
+  const glow = g.createRadialGradient(w / 2, h * 0.6, 10, w / 2, h * 0.6, Math.max(w * 0.45, 90));
   glow.addColorStop(0, hexA(car.color, 0.24));
   glow.addColorStop(1, hexA(car.color, 0));
   g.fillStyle = glow;
   g.fillRect(0, 0, w, h);
   g.save();
   g.translate(w / 2, h * 0.58);
-  g.scale(Math.min(w / 78, h / 42), Math.min(w / 78, h / 42));
+  const fit = Math.min(w / 78, h / 42);
+  g.scale(fit, fit);
   g.fillStyle = 'rgba(0, 0, 0, 0.55)';
   g.beginPath();
   g.ellipse(0, 7, 25, 12, 0, 0, TAU);
   g.fill();
   drawCarShell(g, car, 0);
   g.restore();
+}
+
+function paintGarageCar() {
+  paintCarPreview(garageCanvas, RACERS[career.fitted] || RACERS[0]);
+}
+
+function paintCarArts(root) {
+  for (const cvs of root.querySelectorAll('[data-car-art]')) {
+    paintCarPreview(cvs, RACERS[Number(cvs.dataset.carArt)] || RACERS[0]);
+  }
+}
+
+function paintSetupCars() {
+  paintCarArts(setupCarsEl);
+}
+
+function raceTrackName(race) {
+  return race.track ? race.track.name : TRACKS[race.world].name;
+}
+
+function currentRung() {
+  const at = CAREER_RACES.findIndex((r) => !career.done[r.id]);
+  return at < 0 ? CAREER_RACES.length - 1 : at;
+}
+
+function rankChip(rank, i) {
+  const first = i * RUNGS_PER_RANK;
+  const won = CAREER_RACES.slice(first, first + RUNGS_PER_RANK)
+    .filter((r) => career.done[r.id]).length;
+  const locked = !raceUnlocked(first);
+  return '<button class="rank-chip' + (i === state.viewRank ? ' is-on' : '') +
+    (locked ? ' is-locked' : '') + '" type="button" data-rank="' + i + '"' +
+    (locked ? ' disabled' : '') + ' style="--rank:' + RANKS[i].color + '">' +
+    '<b>' + RANKS[i].name + '</b><small>' +
+    (locked ? '🔒' : won + '/' + RUNGS_PER_RANK) + '</small></button>';
 }
 
 function careerRow(race, i) {
@@ -2720,7 +2929,7 @@ function careerRow(race, i) {
     ? 'Win ' + prev.name + (left < budget
         ? ' · or ' + left + ' more ' + (left === 1 ? 'try' : 'tries')
         : ' to unlock')
-    : TRACKS[race.world].name + ' · ' + race.laps + (race.laps > 1 ? ' laps' : ' lap') +
+    : raceTrackName(race) + ' · ' + race.laps + (race.laps > 1 ? ' laps' : ' lap') +
       (best ? ' · best ' + ordinal(best) : '');
   return '<button class="career-race' + (locked ? ' is-locked' : '') + '" type="button" data-race="' + i + '"' +
     (locked ? ' disabled' : '') + '>' +
@@ -2751,6 +2960,7 @@ function cupCard(cup) {
 function carChip(i) {
   const fitted = i === career.fitted;
   return '<button class="gr-car is-owned' + (fitted ? ' is-on is-fitted' : '') + '" type="button" data-car="' + i + '">' +
+    '<canvas class="gr-car-art" data-car-art="' + i + '" aria-hidden="true"></canvas>' +
     '<b>' + carName(i) + '</b><small>' + (fitted ? 'fitted' : 'tap to fit') + '</small></button>';
 }
 
@@ -2759,6 +2969,7 @@ function shopCard(i) {
   const st = carStats(i);
   const afford = career.gold >= price;
   return '<button class="shop-car" type="button" data-buy="' + i + '"' + (afford ? '' : ' disabled') + '>' +
+    '<canvas class="shop-car-art" data-car-art="' + i + '" aria-hidden="true"></canvas>' +
     '<b>' + carName(i) + '</b>' +
     '<span class="shop-bars"><i style="width:' + statPct(st.speed) + '%"></i>' +
       '<i style="width:' + statPct(st.accel) + '%"></i>' +
@@ -2795,26 +3006,34 @@ function renderGarage() {
   ];
   garageBarsEl.innerHTML = rows.map((row) => {
     const level = row[3];
-    const maxed = level >= 3;
-    const cost = UP_COST[Math.min(2, level)];
+    const maxed = level >= UP_MAX;
+    const cost = upCost(level);
     const canUp = !maxed && career.gold >= cost;
     return '<div class="stat-line">' +
       '<span class="stat-label">' + row[1] + '</span>' +
       '<span class="stat-bar"><i style="width:' + statPct(row[2]) + '%"></i></span>' +
-      '<span class="stat-pips" aria-label="level ' + level + ' of 3">' +
-        '●'.repeat(level) + '○'.repeat(3 - level) + '</span>' +
+      '<span class="stat-pips" aria-label="level ' + level + ' of ' + UP_MAX + '">Lv ' +
+        level + '/' + UP_MAX + '</span>' +
       '<button class="stat-up" type="button" data-up="' + row[0] + '"' + (canUp ? '' : ' disabled') + '>' +
         (maxed ? 'MAX' : cost + '🪙') + '</button>' +
     '</div>';
   }).join('');
 
-  garageCareerEl.innerHTML = CAREER_RACES.map(careerRow).join('');
+  const view = state.viewRank == null ? Math.floor(currentRung() / RUNGS_PER_RANK) : state.viewRank;
+  const first = view * RUNGS_PER_RANK;
+  garageRanksEl.innerHTML = RANKS.map(rankChip).join('');
+  garageCareerEl.innerHTML = CAREER_RACES.slice(first, first + RUNGS_PER_RANK)
+    .map((race, k) => careerRow(race, first + k)).join('');
   garageCupsEl.innerHTML = CUPS.map(cupCard).join('');
   garageCarsEl.innerHTML = career.owned.map(carChip).join('');
   const forSale = RACERS.map((r, i) => i).filter((i) => !career.owned.includes(i));
   garageShopEl.innerHTML = forSale.length
     ? forSale.map(shopCard).join('')
     : '<p class="garage-empty">You own every car — legend! 🏆</p>';
+  requestAnimationFrame(() => {
+    paintCarArts(garageCarsEl);
+    paintCarArts(garageShopEl);
+  });
 
   for (let i = 0; i < garageRacersEl.children.length; i++) {
     garageRacersEl.children[i].classList.toggle('is-on', i === state.racerIndex);
@@ -2827,6 +3046,7 @@ function openGarage() {
     go('setup');
     return;
   }
+  state.viewRank = Math.floor(currentRung() / RUNGS_PER_RANK);
   garageResetRow.hidden = false;
   garageResetConfirm.hidden = true;
   buildShelves();
@@ -2834,13 +3054,19 @@ function openGarage() {
   requestAnimationFrame(paintGarageCar);
 }
 
+function raceTrack(race) {
+  if (!race.track) return BUILT[Math.max(0, race.world)];
+  if (!race.built) race.built = buildTrack(race.track);
+  return race.built;
+}
+
 function startCareerRace(race) {
   Sound.click();
   state.mode = 'career';
   state.run = { kind: 'race', race };
-  state.trackIndex = race.world;
+  if (race.world >= 0) state.trackIndex = race.world;
   setLaps(race.laps, true);
-  startRace();
+  startRace(raceTrack(race));
   go('race');
 }
 
@@ -2927,6 +3153,7 @@ function openSetup() {
   setupCarsEl.innerHTML = RACERS.map((r, i) => {
     const st = carStats(i);
     return '<button class="setup-car" type="button" data-pick-car="' + i + '">' +
+      '<canvas class="setup-car-art" data-car-art="' + i + '" aria-hidden="true"></canvas>' +
       '<b>' + carName(i) + '</b>' +
       '<small>' + (SHELL_NAMES[r.car.body] || 'GT') + ' · free' + '</small>' +
       '<span class="setup-bars"><i style="width:' + statPct(st.speed) + '%"></i>' +
@@ -2941,6 +3168,7 @@ function renderSetup() {
   const first = setupStep === 1;
   setupRacersEl.hidden = !first;
   setupCarsEl.hidden = first;
+  if (!first) requestAnimationFrame(paintSetupCars);
   setupStepEl.textContent = first ? 'Step 1 of 2 · Pick your racer' : 'Step 2 of 2 · Pick your first car';
   setupNoteEl.textContent = first
     ? 'Who is driving your career?'
@@ -3068,14 +3296,22 @@ garageBarsEl.addEventListener('click', (e) => {
   if (!btn) return;
   const key = btn.dataset.up === 'speed' ? 0 : btn.dataset.up === 'accel' ? 1 : 2;
   const lv = carLevels(career.fitted);
-  if (lv[key] >= 3) return;
-  const cost = UP_COST[lv[key]];
+  if (lv[key] >= UP_MAX) return;
+  const cost = upCost(lv[key]);
   if (career.gold < cost) return;
   career.gold -= cost;
   lv[key] += 1;
   career.ups[career.fitted] = lv;
   Sound.click();
   saveCareer();
+  renderGarage();
+});
+
+garageRanksEl.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-rank]');
+  if (!btn) return;
+  Sound.click();
+  state.viewRank = Number(btn.dataset.rank);
   renderGarage();
 });
 

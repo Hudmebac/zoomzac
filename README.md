@@ -56,42 +56,53 @@ bucket). To publish, upload the four files; there is no build output to produce.
 
 ## Be the Racer
 
-The title screen's **Be the Racer** button opens a short career: a ladder of
-races, two tournaments, and cars you buy and tune with the gold you win. The first
-time in, it asks for a racer and then a first car (on the house); after that it
-opens straight into the garage, where you can carry on or start over. **Play** is
-untouched — a quick race in a stock car.
+The title screen's **Be the Racer** button opens a long career: a ladder of 150
+races from Bronze I to Ascendant X, two tournaments, and cars you buy and tune
+with the gold you win. The first time in, it asks for a racer and then a first
+car (on the house); after that it opens straight into the garage, where you can
+carry on or start over. **Play** is untouched — a quick race in a stock car.
 
 - **Racer, then car.** Step one picks the driver, step two the first car — every
   car is free for that pick, and the three tuning bars on each card make the
   trade-offs obvious. Later cars come from the shop.
-- **The ladder.** Five races unlock one after another as you **win** the one
-  before: Speedway Dash (1 lap), Roundabout Run (1 lap), Paperclip Park (2 laps),
-  Twin Bend Trophy (2 laps) and Lagoon Loop (3 laps). Each row shows your best
-  finish; second or third means the next rung stays locked until you win, and a
-  win puts *Next race* on the results card. Finishing a race a few times also
-  opens the next one, so nobody gets stuck: two tries on the opener, three on
-  every race after it. The row counts the tries down for you.
-- **Tournaments.** The Neon Cup (3 races, unlocked after 2 career races) and the
-  Grand Prix (3 races, unlocked after all five) score 10 / 6 / 4 points a round,
+- **The ladder.** Fifteen ranks of ten rungs each — Bronze I to X, then Silver,
+  Gold, Platinum, Emerald, Sapphire, Ruby, Diamond, Master, Grandmaster, Elite,
+  Champion, Legend, Mythic and Ascendant — 150 races in all. A rank strip above
+  the ladder jumps between them; each rank shows how many of its ten you have
+  won. One rung unlocks the next as you **win** it: second or third keeps it
+  locked, and a win puts *Next race* on the results card. Finishing a race a few
+  times also opens the next one, so nobody gets stuck: two tries on the opener,
+  three on every rung after it, and the row counts them down for you.
+- **The circuits.** Bronze opens on the five hand-built tracks (Speedway Oval,
+  Roundabout, Paperclip Park, Twin Bend and Lagoon Loop, 1 to 3 laps). Every rung
+  after that gets its own generated layout, named and built from its seed, so the
+  150 rungs are 145 different maps rather than the same five. Each rank adds a
+  corner and tightens the radii, so a rank is a fresh set of shapes and the last
+  ranks are thirteen-corner puzzle tracks.
+- **Tournaments.** The Neon Cup (3 races, unlocked after 10 career races) and
+  the Grand Prix (3 races, unlocked after 40) score 10 / 6 / 4 points a round,
   and 22 of 30 wins the cup. The Neon Cup pays 50 gold and the Grand Prix 100,
   with 20 / 40 for the runner-up.
 - **The grid gets quicker.** Rivals run the stock pace in a quick race, and each
-  ladder race sets its own pace, cornering harder and committing more of their
-  car as it climbs. The starter car wins the first two races outright and can
-  still win Paperclip Park with a tidy lap; the last two are a beat behind it,
-  and one tuning step closes that gap. A cup adds a step per round, and the
-  Grand Prix still wants a properly tuned car.
-- **Gold.** Every career race pays 25 / 12 / 6 for first, second and third,
-  plus 4 for a spin-free run. The results card shows the purse, and a *Garage*
-  button takes you back to spend it.
-- **Cars.** Every car has its own setup — a Formula is quick and nervous, a Truck
-  corners hard and is slow in a straight line — and top speed, acceleration and
-  cornering can each be tuned three times, at 100 / 200 / 400 gold a step. A step
-  is worth 10% of that part, which is enough to turn Twin Bend Trophy and Lagoon
-  Loop from second place into a win; cornering is the one the last two races
-  want, because they are decided in the turns. Rivals run stock settings only in
-  a quick race, so in the career the car and its parts show on the stopwatch.
+  ladder race sets its own pace: it climbs from the stock grid at Bronze I to
+  about a third quicker at Ascendant X, cornering harder and committing more of
+  their car as it goes. Bronze is measured so the starter car wins the first two
+  rungs outright, needs a tidy lap for the fifth, and is a beat behind on Twin
+  Bend and Lagoon until one tuning step closes it; after that every rank asks
+  for a car that has kept up with the purse. A cup adds a step per round.
+- **Gold.** Every career race pays 20 / 10 / 5 gold at Bronze, and each rank
+  adds 6 / 3 / 1, plus 4 and the rank again for a spin-free run — so ten rungs of
+  a rank roughly pay for the next tuning step. The results card shows the purse,
+  and a *Garage* button takes you back to spend it.
+- **Cars and tuning.** Every car has its own setup — a Formula is quick and
+  nervous, a Truck corners hard and is slow in a straight line — and top speed,
+  acceleration and cornering can each be tuned ten times, at 100, 150, 250, 400,
+  600, 850, 1150, 1500, 1900 and 2400 gold a step. The steps are not equal:
+  top speed is worth 4% a step, acceleration 6% and cornering 9%, because these
+  tracks are decided in the turns. Cornering is what carries a long career and
+  what the top ranks are paced against; a fully tuned car is a couple of tenths
+  clear of the grid rather than out of sight. Rivals run stock settings only in a
+  quick race, so in the career the car and its parts show on the stopwatch.
 - **Your cars and the shop.** *Your cars* shows what you own — tap one to fit it.
   The *Shop* below lists everything else with its price, greyed out until you can
   afford it; buying a car fits it straight away.
