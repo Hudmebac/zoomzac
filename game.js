@@ -3165,11 +3165,30 @@ function raceMark(i) {
   return { cls: '', chip: '' };
 }
 
+/* a win moves the ticks, but the atlas is only drawn once: re-apply the marks
+   without touching the 145 maps, or the old tick stays until a reload */
+function refreshAtlasMarks() {
+  const box = document.getElementById('info-atlas');
+  if (!box) return;
+  for (const card of box.querySelectorAll('.map-card[data-race]')) {
+    const mark = raceMark(Number(card.dataset.race));
+    card.classList.toggle('is-won', mark.cls === ' is-won');
+    card.classList.toggle('is-here', mark.cls === ' is-here');
+    const art = card.querySelector('.it-art');
+    for (const old of art.querySelectorAll('.map-chip')) old.remove();
+    if (mark.chip) art.insertAdjacentHTML('afterbegin', mark.chip);
+  }
+}
+
 /* the atlas is 145 drawings, so it is made when the tab is opened rather than
    with the page: reading the story should not pay for it */
 function paintAtlas() {
   const box = document.getElementById('info-atlas');
-  if (!box || box.childElementCount) return;
+  if (!box) return;
+  if (box.childElementCount) {
+    refreshAtlasMarks();
+    return;
+  }
   const groups = [];
   for (let rank = 0; rank < RANKS.length; rank++) {
     const cards = [];
@@ -3178,7 +3197,7 @@ function paintAtlas() {
       if (race.rank !== rank || !race.track) continue;
       const mark = raceMark(i);
       cards.push(
-        '<article class="map-card' + mark.cls + '">' +
+        '<article class="map-card' + mark.cls + '" data-race="' + i + '">' +
           '<span class="it-art">' + mark.chip + mapSvg(race) + '</span>' +
           '<b>' + race.track.name + '</b>' +
           '<small>' + LEVEL_NAMES[race.level] + ' \u00b7 ' + race.laps +
