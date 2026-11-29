@@ -432,6 +432,31 @@ function loadCareer() {
   const pendingAward = Number.isInteger(d.pendingAward) &&
     d.pendingAward >= 0 && d.pendingAward < RANKS.length ? d.pendingAward : -1;
 
+  // the scrapbook: what each circuit and each rival has meant so far, kept per
+  // known id so a stale save cannot invent a rung or a racer
+  const records = {};
+  if (d.records && typeof d.records === 'object') {
+    for (const race of CAREER_RACES) {
+      const v = d.records[race.id];
+      if (!v || typeof v !== 'object') continue;
+      const runs = Number.isFinite(v.runs) ? Math.max(0, Math.round(v.runs)) : 0;
+      const best = Number.isFinite(v.best) ? Math.max(0, v.best) : 0;
+      const wins = Number.isFinite(v.wins) ? Math.max(0, Math.round(v.wins)) : 0;
+      if (runs || best) records[race.id] = { runs, best, wins: Math.min(runs, wins) };
+    }
+  }
+  const rivals = {};
+  if (d.rivals && typeof d.rivals === 'object') {
+    for (let i = 0; i < RACERS.length; i++) {
+      const v = d.rivals[i];
+      if (!v || typeof v !== 'object') continue;
+      const runs = Number.isFinite(v.runs) ? Math.max(0, Math.round(v.runs)) : 0;
+      if (!runs) continue;
+      const wins = Number.isFinite(v.wins) ? Math.max(0, Math.round(v.wins)) : 0;
+      rivals[i] = { runs, wins: Math.min(runs, wins) };
+    }
+  }
+
   return {
     gold,
     racer,
@@ -442,6 +467,8 @@ function loadCareer() {
     cups,
     awards,
     pendingAward,
+    records,
+    rivals,
     // a career with a car is already under way; otherwise setup runs first
     setup: d.setup === true || owned.length > 0,
   };
@@ -460,6 +487,8 @@ function saveCareer() {
       cups: career.cups,
       awards: career.awards,
       pendingAward: career.pendingAward,
+      records: career.records,
+      rivals: career.rivals,
       setup: career.setup,
     }));
   } catch (e) { /* private mode: the garage still works for this session */ }
@@ -2475,6 +2504,22 @@ function showResults() {
     goldEl.textContent = '🪙 +' + purse + ' gold' + (clean ? ' · clean race bonus' : '');
     if (run && run.kind === 'race') {
       if (place < (career.done[run.race.id] || 4)) career.done[run.race.id] = place;
+      // the scrapbook: this circuit's page, then a line for each rival met
+      const page = career.records[run.race.id] ||
+        (career.records[run.race.id] = { runs: 0, best: 0, wins: 0 });
+      page.runs += 1;
+      if (best && (!page.best || best < page.best)) page.best = best;
+      if (place === 1) page.wins += 1;
+      for (const car of race.cars) {
+        if (car.isPlayer) continue;
+        const who = RACERS.indexOf(car.racer);
+        if (who < 0 || who === career.racer) continue;
+        const rival = career.rivals[who] ||
+          (career.rivals[who] = { runs: 0, wins: 0 });
+        rival.runs += 1;
+        // a rival still on the track when the player finishes was beaten
+        if (place < (car.finishedAt ? car.place : 4)) rival.wins += 1;
+      }
       // that win may have been the tenth of its tier: the ceremony is next
       if (tierWon(run.race.rank) && !career.awards[run.race.rank]) {
         career.pendingAward = run.race.rank;
@@ -2939,9 +2984,49 @@ document.addEventListener('click', (e) => {
     selectWorkshopCar(Number(pick.dataset.pick));
     return;
   }
+  // "Race as" on a racer card: the title-screen pick, made from the files
+  const as = e.target.closest('.ir-race[data-race-as]');
+  if (as) {
+    const who = Number(as.dataset.raceAs);
+    if (who !== career.racer) {
+      Sound.click();
+      career.racer = who;
+      state.racerIndex = who;
+      selectRacer(who, true);
+      saveCareer();
+      refreshRacerPicks();
+    }
+    return;
+  }
+  const jump = e.target.closest('[data-atlas-rank]');
+  if (jump) {
+    Sound.click();
+    atlasJump(Number(jump.dataset.atlasRank));
+    return;
+  }
+  if (e.target.closest('#atlas-find')) {
+    Sound.click();
+    const at = career.setup ? rungInPlay() : 0;
+    atlasJump(at >= 0 ? CAREER_RACES[at].rank : 0);
+    return;
+  }
   if (!e.target.closest('#info-build-play')) return;
   Sound.click();
   startBuild();
+});
+
+/* the tab strip moves with the arrow keys, the way a tablist should */
+document.getElementById('info-tabs').addEventListener('keydown', (e) => {
+  const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+  if (!step && e.key !== 'Home' && e.key !== 'End') return;
+  const tabs = Array.from(e.currentTarget.querySelectorAll('.info-tab'));
+  const at = tabs.indexOf(document.activeElement);
+  if (at < 0) return;
+  e.preventDefault();
+  const to = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
+    : (at + step + tabs.length) % tabs.length;
+  tabs[to].focus();
+  showInfoTab(tabs[to].dataset.tab);
 });
 
 document.getElementById('btn-builder-undo').addEventListener('click', () => {
@@ -3116,6 +3201,8 @@ function showInfoTab(id, keepScroll) {
     const on = btn.dataset.tab === id;
     btn.classList.toggle('is-active', on);
     btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    // one stop in the tab order, moved with the arrow keys below
+    btn.tabIndex = on ? 0 : -1;
   }
   const body = document.getElementById('info-body');
   for (const panel of body.querySelectorAll('.info-panel')) {
@@ -3149,6 +3236,45 @@ function mapSvg(race) {
   }, 104, 68);
 }
 
+/* the scrapbook line under a circuit: your own page for that rung */
+function recLine(i, quiet) {
+  const rec = career.records && career.records[CAREER_RACES[i].id];
+  if (!rec || !rec.runs) return quiet ? '' : 'Not raced yet';
+  const bits = [rec.runs === 1 ? '1 race' : rec.runs + ' races'];
+  if (rec.best) bits.push('best lap ' + rec.best.toFixed(1) + 's');
+  if (rec.wins) bits.push(rec.wins === 1 ? '1 win' : rec.wins + ' wins');
+  return bits.join(' \u00b7 ');
+}
+
+/* a racer's own account of the times you have shared a grid */
+function rivalLine(i) {
+  const rv = career.rivals && career.rivals[i];
+  if (!rv || !rv.runs) return 'We have not raced yet.';
+  const times = rv.runs === 1 ? 'once' : rv.runs + ' times';
+  if (!rv.wins) return 'You have raced me ' + times + ' and never beaten me.';
+  if (rv.wins === rv.runs) return 'You have raced me ' + times + ' and beaten me every time.';
+  return 'You have raced me ' + times + ' and beaten me ' +
+    (rv.wins === 1 ? 'once' : rv.wins + ' times') + '.';
+}
+
+/* the pick made on the title screen can also be made here, on the big cards */
+function refreshRacerPicks() {
+  const body = document.getElementById('info-body');
+  if (!body) return;
+  for (const cvs of body.querySelectorAll('[data-racer-art]')) {
+    const i = Number(cvs.dataset.racerArt);
+    const card = cvs.closest('.info-racer');
+    if (!card) continue;
+    const on = career.racer === i;
+    card.classList.toggle('is-you', on);
+    const btn = card.querySelector('.ir-race');
+    if (btn) {
+      btn.textContent = on ? 'This is you' : 'Race as ' + RACERS[i].name;
+      btn.disabled = on;
+    }
+  }
+}
+
 /* a won circuit gets a tick and the one in front of the player a flag, the same
    language the ladder in the garage uses */
 function raceMark(i) {
@@ -3174,6 +3300,8 @@ function refreshAtlasMarks() {
     const mark = raceMark(Number(card.dataset.race));
     card.classList.toggle('is-won', mark.cls === ' is-won');
     card.classList.toggle('is-here', mark.cls === ' is-here');
+    const facts = card.querySelector('.map-rec');
+    if (facts) facts.textContent = recLine(Number(card.dataset.race), true);
     const art = card.querySelector('.it-art');
     for (const old of art.querySelectorAll('.map-chip')) old.remove();
     if (mark.chip) art.insertAdjacentHTML('afterbegin', mark.chip);
@@ -3202,11 +3330,12 @@ function paintAtlas() {
           '<b>' + race.track.name + '</b>' +
           '<small>' + LEVEL_NAMES[race.level] + ' \u00b7 ' + race.laps +
             (race.laps > 1 ? ' laps' : ' lap') + '</small>' +
+          '<span class="map-rec">' + recLine(i, true) + '</span>' +
         '</article>');
     }
     if (!cards.length) continue;
     groups.push(
-      '<div class="map-group">' +
+      '<div class="map-group" data-rank="' + rank + '">' +
         '<div class="map-head">' +
           '<span class="tier-dot" style="--rank:' + RANKS[rank].color + '"></span>' +
           '<b>' + RANKS[rank].name + '</b>' +
@@ -3217,6 +3346,34 @@ function paintAtlas() {
       '</div>');
   }
   box.innerHTML = groups.join('');
+}
+
+/* 145 cards is a long page, so the jump buttons take a player straight to a rung
+   instead of asking a child to scroll until the glow shows up */
+function scrollSoft(el) {
+  if (!el) return;
+  const y = el.getBoundingClientRect().top + window.scrollY - 76;
+  window.scrollTo({ top: Math.max(0, y), behavior: calmMotion() ? 'auto' : 'smooth' });
+}
+
+function ping(el) {
+  if (!el) return;
+  el.classList.remove('is-ping');
+  void el.offsetWidth; // restart the animation on a second press
+  el.classList.add('is-ping');
+  window.setTimeout(() => el.classList.remove('is-ping'), 1400);
+}
+
+function atlasJump(rank) {
+  const box = document.getElementById('info-atlas');
+  if (!box) return;
+  const group = box.querySelector('.map-group[data-rank="' + rank + '"]');
+  const here = box.querySelector('.map-card.is-here');
+  const card = here && CAREER_RACES[Number(here.dataset.race)].rank === rank ? here : null;
+  const target = card || group;
+  if (!target) return;
+  scrollSoft(target);
+  ping(target);
 }
 
 /* ---------------- racer portraits ----------------
@@ -3400,8 +3557,28 @@ function paintRacerArt(cvs, i, now) {
     h * 0.4 + Math.sin(t * 3.4 + i * 0.9) * 2.2 - fs / 2, fs, fs);
 }
 
+/* a card scrolled off the page is not worth a frame, so the watcher parks it and
+   wakes the loop again when it comes back */
+let racerView = null;
+
+function racerOnScreen() {
+  if (racerView || typeof IntersectionObserver === 'undefined') return racerView;
+  racerView = new IntersectionObserver((rows) => {
+    for (const row of rows) row.target.__onScreen = row.isIntersecting;
+    if (!racerRaf && !calmMotion() && rows.some((r) => r.isIntersecting)) {
+      startRacerArts();
+    }
+  }, { rootMargin: '120px' });
+  return racerView;
+}
+
 function startRacerArts() {
   if (racerRaf) return;
+  const body = document.getElementById('info-body');
+  const io = racerOnScreen();
+  if (body && io) {
+    for (const cvs of body.querySelectorAll('[data-racer-art]')) io.observe(cvs);
+  }
   // paint the still frame now, so the tab is never blank, then keep going
   paintRacerArts(performance.now());
 }
@@ -3411,13 +3588,22 @@ function paintRacerArts(now) {
   const body = document.getElementById('info-body');
   const cards = body ? body.querySelectorAll('[data-racer-art]') : [];
   if (!cards.length || state.screen !== 'info' || infoTab !== 'racers') return;
-  for (const cvs of cards) paintRacerArt(cvs, Number(cvs.dataset.racerArt), now);
-  // one still frame is all a player who asked for less motion wants
-  if (!calmMotion()) racerRaf = requestAnimationFrame(paintRacerArts);
+  let shown = 0;
+  for (const cvs of cards) {
+    if (cvs.__onScreen === false) continue;
+    paintRacerArt(cvs, Number(cvs.dataset.racerArt), now);
+    shown++;
+  }
+  // one still frame is all a player who asked for less motion wants, and with
+  // nothing on screen the loop parks itself until a card scrolls back in
+  if (shown && !calmMotion()) racerRaf = requestAnimationFrame(paintRacerArts);
 }
 
 function renderInfo() {
   const body = document.getElementById('info-body');
+  // the canvases are about to be replaced, so their bitmaps and watcher go too
+  racerArt.length = 0;
+  if (racerView) racerView.disconnect();
   const classic = TRACKS.map((t, i) => {
     const mark = raceMark(i);
     return infoCard('info-track' + mark.cls,
@@ -3425,15 +3611,21 @@ function renderInfo() {
       '<b>' + t.name + '</b>' +
       '<small>' + t.blurb + ' \u00b7 ' + CAREER_RACES[i].laps +
         (CAREER_RACES[i].laps > 1 ? ' laps' : ' lap') + '</small>' +
+      '<span class="info-rec">' + recLine(i) + '</span>' +
       '<p>' + TRACK_LORE[t.id] + '</p>');
   }).join('');
 
   const racers = RACERS.map((r, i) =>
-    infoCard('info-racer',
+    infoCard('info-racer' + (career.racer === i ? ' is-you' : ''),
       '<canvas class="ir-art" data-racer-art="' + i + '" aria-hidden="true"></canvas>' +
+      '<span class="ir-you">You</span>' +
       '<b>' + r.name + '</b>' +
       '<small>' + r.species + ' \u00b7 ' + r.theme + ' \u00b7 ' + carName(i) + '</small>' +
-      '<p>' + RACER_BIOS[i] + '</p>')
+      '<span class="ir-rival">' + rivalLine(i) + '</span>' +
+      '<p>' + RACER_BIOS[i] + '</p>' +
+      '<button type="button" class="ir-race" data-race-as="' + i + '"' +
+        (career.racer === i ? ' disabled' : '') + '>' +
+        (career.racer === i ? 'This is you' : 'Race as ' + r.name) + '</button>')
   ).join('');
 
   const pos = career.setup ? rungInPlay() : -1;
@@ -3486,6 +3678,7 @@ function renderInfo() {
       '<td>' + SHELL_PRICE[key] + ' 🪙</td></tr>'
   ).join('');
 
+  const upTotal = UP_COST.reduce((a, b) => a + b, 0);
   const steps = ['Top speed', 'Acceleration', 'Cornering'].map((name, k) =>
     '<tr><td>' + name + '</td><td>' + Math.round(UP_STEPS[k] * 100) + '%</td>' +
       '<td>' + UP_COST.join(' \u00b7 ') + '</td></tr>'
@@ -3510,7 +3703,9 @@ function renderInfo() {
     '<section class="info-sec info-panel" data-tab="racers">' +
       '<h3>🏁 The grid</h3>' +
       '<p class="info-lead">Twenty-four racers, one lane each. Every one of them picked ' +
-        'their car for a reason, and every one of them will tell you the reason at length.</p>' +
+        'their car for a reason, and every one of them will tell you the reason at length. ' +
+        'The line under the name is their own account of how you two have got on, and the ' +
+        'button picks who you race as.</p>' +
       '<div class="info-grid racers">' + racers + '</div>' +
     '</section>' +
 
@@ -3527,7 +3722,16 @@ function renderInfo() {
       '<h4>The ladder atlas</h4>' +
       '<p class="info-lead">Every rung after the five classics has its own circuit, drawn ' +
         'from its own seed: ' + CAREER_RACES.filter((r) => r.track).length + ' maps, one per ' +
-        'rung from Bronze VI to Ascendant X. Round by round, they are all here.</p>' +
+        'rung from Bronze VI to Ascendant X. Round by round, they are all here, and each ' +
+        'card keeps your best lap and how often you have raced it.</p>' +
+      '<div class="map-jump">' +
+        '<button type="button" class="btn btn-go" id="atlas-find">\ud83d\udccd Take me to my circuit</button>' +
+        '<div class="map-ranks" aria-label="Jump to a tier">' +
+          RANKS.map((r, k) => '<button type="button" class="map-rank" data-atlas-rank="' +
+            k + '" title="' + r.name + '" aria-label="' + r.name + '">' + (k + 1) +
+            '</button>').join('') +
+        '</div>' +
+      '</div>' +
       '<div class="map-atlas" id="info-atlas"></div>' +
     '</section>' +
 
@@ -3563,6 +3767,8 @@ function renderInfo() {
       '<div class="info-table"><table>' +
         '<thead><tr><th>Part</th><th>Per step</th><th>Gold per step</th></tr></thead>' +
         '<tbody>' + steps + '</tbody></table></div>' +
+      '<p class="info-note">A part is ' + upTotal + ' \ud83e\ude99 from stock to maxed, and all ' +
+        'three together are ' + (3 * upTotal) + ' \ud83e\ude99.</p>' +
       '<div class="info-table"><table>' +
         '<thead><tr><th>Body</th><th>Speed</th><th>Accel</th><th>Cornering</th><th>Price</th></tr></thead>' +
         '<tbody>' + bodies + '</tbody></table></div>' +
@@ -3582,9 +3788,19 @@ function renderInfo() {
   // the bench opens on the car you have fitted, or on whatever you picked last
   selectWorkshopCar(pickedCar());
 
+  // every panel answers to its tab, so a screen reader can name the one it is on
+  for (const panel of body.querySelectorAll('.info-panel')) {
+    const id = panel.dataset.tab;
+    panel.id = 'info-panel-' + id;
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', 'info-tab-' + id);
+    panel.setAttribute('tabindex', '0');
+  }
+
   document.getElementById('info-tabs').innerHTML = INFO_TABS.map((t) =>
-    '<button type="button" class="info-tab" role="tab" aria-selected="false" data-tab="' +
-      t.id + '">' + t.label + '</button>'
+    '<button type="button" class="info-tab" role="tab" aria-selected="false"' +
+      ' id="info-tab-' + t.id + '" aria-controls="info-panel-' + t.id + '"' +
+      ' tabindex="-1" data-tab="' + t.id + '">' + t.label + '</button>'
   ).join('');
 
   showInfoTab(infoTab, true);
@@ -3673,6 +3889,15 @@ function selectWorkshopCar(i) {
 
   const specs = card('info-specs');
   if (specs) {
+    // what is left to spend is the question the specs table never answered
+    const tuned = carLevels(pick);
+    const parts = ['Top speed', 'Acceleration', 'Cornering'];
+    const left = [0, 1, 2].map((k) => {
+      let cost = 0;
+      for (let l = tuned[k]; l < UP_MAX; l++) cost += UP_COST[l];
+      return cost;
+    });
+    const toMax = left.reduce((a, b) => a + b, 0);
     specs.innerHTML = '<div class="bs-head"><b>Stock specs</b><small>' +
       SHELL_NAMES[body] + '</small></div>' +
       [['Top speed', stock.speed, ''], ['Acceleration', stock.accel, ' accel'],
@@ -3681,7 +3906,17 @@ function selectWorkshopCar(i) {
         return '<div class="bs-row' + cls + '"><span>' + label + '</span>' +
           '<b>' + Math.round(v * 100) + '</b>' +
           '<i><em style="width:' + pct + '%"></em></i></div>';
-      }).join('');
+      }).join('') +
+      '<div class="bs-max"><b>' + (toMax ? 'To max it out' : 'Fully tuned') + '</b>' +
+        (toMax
+          ? parts.map((name, k) => '<span class="bm-row">' + name + '<em>' +
+              (left[k]
+                ? (UP_MAX - tuned[k]) + ' step' + (UP_MAX - tuned[k] > 1 ? 's' : '') +
+                  ' \u00b7 ' + left[k] + ' \ud83e\ude99'
+                : 'maxed') + '</em></span>').join('') +
+            '<span class="bm-total">' + toMax + ' \ud83e\ude99 in all</span>'
+          : '<span class="bm-row">Every part is maxed \u2014 nothing left to spend.</span>') +
+      '</div>';
   }
 
   paintBlueprint();
@@ -4371,6 +4606,8 @@ function finishSetup(carIndex) {
   career.owned = [carIndex];
   career.fitted = carIndex;
   career.ups = {};
+  career.records = {};
+  career.rivals = {};
   saveCareer();
   state.mode = 'career';
   state.run = null;
@@ -4384,6 +4621,8 @@ function startNewCareer() {
   career.ups = {};
   career.done = {};
   career.cups = {};
+  career.records = {};
+  career.rivals = {};
   career.racer = 0;
   career.setup = false;
   saveCareer();

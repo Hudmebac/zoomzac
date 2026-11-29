@@ -128,7 +128,7 @@ carry on or start over. **Play** is untouched — a quick race in a stock car.
   bobbing over their car running the lane with a trail in their own livery — the
   five classic circuits with their own history, the
   four track sizes and the ladder atlas — every one of the 145 generated circuits,
-  drawn from its own centreline and grouped round by round — the workshop — pick
+  drawn from its own centreline and grouped round by round, each card carrying your best lap there and how many times you have raced it — the workshop — pick
   any of the 24 cars and it runs its own six-stage build on the bench (blueprint, chassis, engine, wheels, shell, paint
   finish) next to that car's blueprint, its back story and its stock top speed,
   acceleration and cornering — the spec and upgrade tables, and the fifteen tiers
@@ -143,8 +143,8 @@ carry on or start over. **Play** is untouched — a quick race in a stock car.
   picker again.
 
 The save is one `localStorage` key, `zoomzac.career.v1`: gold, the driver, the
-cars you own, the fitted car, tuning levels, your best finish in each race and
-your best points in each cup. Clearing site data starts a fresh career with 350
+cars you own, the fitted car, tuning levels, your best finish in each race, the best lap and race count on every circuit, your record against
+every rival you have met, and your best points in each cup. Clearing site data starts a fresh career with 350
 gold and your racer's own car.
 
 You cannot steer — the cars are locked to their lane, like real slot cars. The
