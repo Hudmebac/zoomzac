@@ -2172,3 +2172,21 @@ body.is-racing .sound-btn { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .is-ping { animation: none; }
 }
+
+/* ---------------- host badge corner ----------------
+   On Netlify the "Powered by Netlify" pill is injected as a fixed frame about
+   197×64 in the bottom-right of the window, on top of the page, and clicks
+   land on it instead of on whatever sits underneath. game.js sets
+   body.has-host-badge when that frame is present, so the sticky setup bar
+   floats above it and every scrolling screen keeps its last row clear of it. */
+body.has-host-badge .app { padding-bottom: 104px; }
+body.has-host-badge .setup-actions { padding-bottom: 78px; }
+
+@media (orientation: landscape) and (min-width: 500px) and (max-height: 640px) {
+  /* the race stage is sized straight off the viewport here, so don't eat
+     into it — the badge only ever covers a corner of the track */
+  body.has-host-badge .app { padding-bottom: 8px; }
+  /* the pedals are a full-height column beside the track, so stop the gas
+     pedal above the badge instead of squashing the stage */
+  body.has-host-badge .touch-controls { margin-bottom: 70px; }
+}

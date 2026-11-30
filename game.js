@@ -4889,3 +4889,23 @@ selectRacer(career.racer, true);
 selectTrack(0, true);
 setLaps(state.laps, true);
 requestAnimationFrame(loop);
+
+/* ---------------- host badge ---------------- */
+/* Netlify injects a fixed "Powered by Netlify" pill over the bottom-right of
+   the page at the edge, outside our markup, and clicks land on it instead of
+   our buttons. Flag it so the stylesheet can keep the setup bar and the end of
+   every scrolling screen clear of that corner. */
+function markHostBadge() {
+  if (document.body.classList.contains('has-host-badge')) return true;
+  if (!document.getElementById('nl-badge-frame')) return false;
+  document.body.classList.add('has-host-badge');
+  return true;
+}
+if (!markHostBadge()) {
+  let badgeWatch;
+  badgeWatch = new MutationObserver(() => {
+    if (markHostBadge()) badgeWatch.disconnect();
+  });
+  badgeWatch.observe(document.body, { childList: true });
+  setTimeout(() => badgeWatch.disconnect(), 10000);
+}
