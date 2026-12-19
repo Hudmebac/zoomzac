@@ -31,6 +31,122 @@ Then open <http://127.0.0.1:8138/>. Python is only a convenience — any static
 file server works (`npx serve`, nginx, GitHub Pages, Cloudflare Pages, an S3
 bucket). To publish, upload the four files; there is no build output to produce.
 
+## Play on Windows — download the installer
+
+ZoomZac also comes as a normal Windows program, so the whole game runs from
+your own PC with no browser and no internet connection.
+
+1. Click **⬇ Download for Windows** on the title screen (or open
+   <https://github.com/Hudmebac/zoomzac/releases/latest/download/ZoomZac-Setup.exe>).
+2. Run `ZoomZac-Setup.exe`.
+3. Choose a folder (or keep the one it offers), click **Install**, then
+   **Finish**. ZoomZac opens, and from then on a **ZoomZac** shortcut is on the
+   Start menu and the desktop.
+
+The installer is per-user by default, so it does not ask for an administrator
+password unless you pick a protected folder such as Program Files. The desktop
+app is built from the same files as the website. The download link always
+points at the `ZoomZac-Setup.exe` of the latest GitHub Release, which the
+`.github/workflows/desktop.yml` workflow builds and publishes on every push to
+`main`. Your career save is kept per copy: the web version and the desktop app
+each have their own save.
+
+### Windows SmartScreen: "Windows protected your PC"
+
+Windows shows *"Windows protected your PC"* (and *"isn't commonly
+downloaded"*) for a new installer that has no digital signature yet. That
+warning comes from Windows, not from the game, and users can still press *More
+info → Run anyway*. It stops for good once `ZoomZac-Setup.exe` is signed with a
+code-signing certificate. The build is already wired for that: configure a
+certificate as shown under *Sign Setup.exe automatically* and the app and the
+installer are signed automatically, both on your PC and in CI.
+
+## Build the desktop installer
+
+Only needed to change the desktop app or to build a release by hand. The
+website itself still needs no build step.
+
+```
+cd desktop
+npm ci
+npm start          # run the desktop app straight from the repo
+npm run dist       # build desktop/dist/ZoomZac-Setup.exe
+```
+
+`npm run dist` first runs `prepare.mjs`, which copies `index.html`,
+`styles.css`, `game.js` and `favicon.ico` into `desktop/app/`, then runs
+electron-builder (NSIS). The installer lets the player choose the install
+folder, makes Start menu and desktop shortcuts, and installs for the current
+user without an admin prompt.
+
+| Item | Where |
+| --- | --- |
+| Electron shell (window, external links, single instance) | `desktop/main.js` |
+| Build settings (NSIS, icon, artifact name) | `desktop/package.json` (`build`) |
+| Copy step + signing status line | `desktop/prepare.mjs` |
+| Build, sign and publish on push to `main` | `.github/workflows/desktop.yml` |
+
+### Sign Setup.exe automatically
+
+The build reads the standard electron-builder variables:
+
+| Variable | Value |
+| --- | --- |
+| `CSC_LINK` | Path to your code-signing `.pfx`, or the `.pfx` encoded as base64 |
+| `CSC_KEY_PASSWORD` | The password for that `.pfx` |
+
+You need a Windows code-signing (Authenticode) certificate from a certificate
+authority. This project does not include one and does not buy one for you. An
+**EV** code-signing certificate gets SmartScreen trust straight away; an **OV**
+one earns reputation as people download the file.
+
+**Local build (PowerShell):**
+
+```
+$env:CSC_LINK = "C:\certs\zoomzac-codesign.pfx"
+$env:CSC_KEY_PASSWORD = "your-pfx-password"
+cd desktop
+npm run dist
+```
+
+In `cmd.exe` use `set CSC_LINK=...` and `set CSC_KEY_PASSWORD=...` instead.
+`prepare.mjs` prints `Code signing: ON ...` or `Code signing: OFF ...`, and
+electron-builder then signs both the app and `ZoomZac-Setup.exe` and adds a
+timestamp. Check the result with:
+
+```
+powershell -NoProfile -Command "Get-AuthenticodeSignature desktop\dist\ZoomZac-Setup.exe | Format-List Status, SignerCertificate"
+```
+
+`Status` should be `Valid`.
+
+**GitHub Actions (recommended):** add two repository secrets under
+*Settings → Secrets and variables → Actions*:
+
+| Secret | Value |
+| --- | --- |
+| `WINDOWS_CERT_PFX_BASE64` | `[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\certs\zoomzac-codesign.pfx"))` |
+| `WINDOWS_CERT_PASSWORD` | the `.pfx` password |
+
+The workflow passes them to the build as `CSC_LINK` and `CSC_KEY_PASSWORD`,
+then checks the signature with `Get-AuthenticodeSignature` and fails if it is
+not `Valid`. The next push to `main` (or *Actions → Desktop installer → Run
+workflow*) signs the build and replaces `ZoomZac-Setup.exe` on the release.
+With neither secret set, the workflow still builds and publishes an unsigned
+installer.
+
+Never commit the `.pfx` or its password. Neither is needed for an unsigned
+build.
+
+### Publish a new version
+
+1. Change `version` in `desktop/package.json`.
+2. Commit and push to `main`.
+3. The workflow builds, signs (when configured), creates release
+   `v<version>` (or replaces the asset on it), and
+   `releases/latest/download/ZoomZac-Setup.exe` — the address the title
+   screen's button uses — serves the new file.
+
 ## What each file does
 
 | File | Role |

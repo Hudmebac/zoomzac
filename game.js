@@ -4882,6 +4882,10 @@ function loop(ts) {
 }
 
 /* ---------------- boot ---------------- */
+// The desktop installer is the game itself, so hide the "Download for Windows" link.
+// desktop/main.js adds the ZoomZacDesktop tag to the user agent; other Electron
+// shells (in-app browsers) do not get it and keep the download button.
+if (/ZoomZacDesktop\//.test(navigator.userAgent)) document.body.classList.add('is-desktop');
 buildRosterStrip();
 buildRacerGrid();
 buildTrackGrid();

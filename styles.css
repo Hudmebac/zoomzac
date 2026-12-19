@@ -2173,6 +2173,46 @@ body.is-racing .sound-btn { display: none; }
   .is-ping { animation: none; }
 }
 
+/* ---------------- download button ----------------
+   The Windows installer link on the title screen. It sits in the hero's own
+   button stack, never in a corner, so the host badge can't cover it. */
+.btn-download {
+  display: inline-block;
+  text-decoration: none;
+  font-size: clamp(12px, 1.8vw, 15px);
+  padding: 7px 22px;
+  color: #d8ffd0;
+  background: linear-gradient(180deg, rgba(182, 255, 61, 0.2), rgba(182, 255, 61, 0.05));
+  border: 1px solid rgba(182, 255, 61, 0.55);
+  box-shadow: 0 0 20px rgba(182, 255, 61, 0.18), 0 5px 0 rgba(0, 0, 0, 0.55);
+}
+.btn-download:hover,
+.btn-download:focus-visible {
+  border-color: var(--lime);
+  box-shadow: 0 0 28px rgba(182, 255, 61, 0.38), 0 5px 0 rgba(0, 0, 0, 0.55);
+}
+.download-note {
+  margin: 0;
+  font-size: clamp(11px, 1.7vw, 13px);
+  font-weight: 700;
+  color: var(--muted);
+}
+/* the desktop app is the game itself, so it needs no download button */
+body.is-desktop .btn-download,
+body.is-desktop .download-note { display: none; }
+
+@media (max-height: 560px) {
+  .download-note { display: none; }
+}
+/* the extra button must not push the title screen into a scrollbar on a
+   laptop-height window */
+@media (max-height: 760px) {
+  .hero { gap: clamp(5px, 1.1vh, 10px); }
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  .btn-download { padding: 5px 16px; font-size: 12px; }
+}
+
 /* ---------------- host badge corner ----------------
    On Netlify the "Powered by Netlify" pill is injected as a fixed frame about
    197×64 in the bottom-right of the window, on top of the page, and clicks

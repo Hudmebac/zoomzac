@@ -1,0 +1,78 @@
+name: Desktop installer
+
+# Builds ZoomZac-Setup.exe from the same files the website serves, signs it when
+# a code-signing certificate is configured, and publishes it as a GitHub
+# Release. The website's Download button points at
+# https://github.com/Hudmebac/zoomzac/releases/latest/download/ZoomZac-Setup.exe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "styles.css"
+      - "game.js"
+      - "favicon.ico"
+      - "desktop/**"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      # Repository secrets. Leave them unset for an unsigned build; set both to
+      # sign the app and Setup.exe automatically (see README.md).
+      CSC_LINK: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+      CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install build tools
+        run: npm ci
+
+      - name: Build Setup.exe
+        run: npm run dist
+
+      - name: Check the signature
+        if: env.CSC_LINK != ''
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature -FilePath "dist\ZoomZac-Setup.exe"
+          Write-Host "Signature status: $($sig.Status)"
+          if ($sig.Status -ne "Valid") { throw "ZoomZac-Setup.exe is not validly signed ($($sig.Status))." }
+
+      - name: Upload the installer as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZoomZac-Setup
+          path: desktop/dist/ZoomZac-Setup.exe
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/ZoomZac-Setup.exe --clobber
+          else
+            gh release create "$tag" dist/ZoomZac-Setup.exe \
+              --title "ZoomZac $version for Windows" \
+              --notes "ZoomZac $version installer for Windows. Download **ZoomZac-Setup.exe**, run it, pick a folder, and play offline."
+          fi
