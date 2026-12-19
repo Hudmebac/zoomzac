@@ -1,9 +1,12 @@
 name: Desktop installer
 
-# Builds ZoomZac-Setup.exe from the same files the website serves, signs it when
-# a code-signing certificate is configured, and publishes it as a GitHub
+# Builds ZoomZac-Setup.exe from the same files the website serves, signs it
+# when a code-signing certificate is configured, and publishes it as a GitHub
 # Release. The website's Download button points at
 # https://github.com/Hudmebac/zoomzac/releases/latest/download/ZoomZac-Setup.exe
+#
+# The installer uses the Microsoft Edge (or Chrome) already on the player's PC,
+# so the download is about 2 MB instead of bundling a whole browser engine.
 
 on:
   push:
@@ -13,7 +16,7 @@ on:
       - "styles.css"
       - "game.js"
       - "favicon.ico"
-      - "desktop/**"
+      - "windows/**"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
 
@@ -23,34 +26,27 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: desktop
     env:
       # Repository secrets. Leave them unset for an unsigned build; set both to
-      # sign the app and Setup.exe automatically (see README.md).
+      # sign the launcher and Setup.exe automatically (see README.md).
       CSC_LINK: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
       CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
-
-      - name: Install build tools
-        run: npm ci
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
 
       - name: Build Setup.exe
-        run: npm run dist
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File windows/build.ps1
 
       - name: Check the signature
         if: env.CSC_LINK != ''
         shell: pwsh
         run: |
-          $sig = Get-AuthenticodeSignature -FilePath "dist\ZoomZac-Setup.exe"
+          $sig = Get-AuthenticodeSignature -FilePath "windows\dist\ZoomZac-Setup.exe"
           Write-Host "Signature status: $($sig.Status)"
           if ($sig.Status -ne "Valid") { throw "ZoomZac-Setup.exe is not validly signed ($($sig.Status))." }
 
@@ -58,7 +54,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ZoomZac-Setup
-          path: desktop/dist/ZoomZac-Setup.exe
+          path: windows/dist/ZoomZac-Setup.exe
           if-no-files-found: error
 
       - name: Publish the release
@@ -67,12 +63,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(node -p "require('./package.json').version")
+          version=$(tr -d '\r\n' < windows/version.txt)
           tag="v$version"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/ZoomZac-Setup.exe --clobber
+            gh release upload "$tag" windows/dist/ZoomZac-Setup.exe --clobber
           else
-            gh release create "$tag" dist/ZoomZac-Setup.exe \
+            gh release create "$tag" windows/dist/ZoomZac-Setup.exe \
               --title "ZoomZac $version for Windows" \
-              --notes "ZoomZac $version installer for Windows. Download **ZoomZac-Setup.exe**, run it, pick a folder, and play offline."
+              --notes "ZoomZac $version installer for Windows (about 2 MB). Download **ZoomZac-Setup.exe**, run it, pick a folder, and play offline with the Microsoft Edge already on your PC."
           fi

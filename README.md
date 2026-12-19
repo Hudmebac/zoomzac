@@ -34,19 +34,24 @@ bucket). To publish, upload the four files; there is no build output to produce.
 ## Play on Windows — download the installer
 
 ZoomZac also comes as a normal Windows program, so the whole game runs from
-your own PC with no browser and no internet connection.
+your own PC with no internet connection.
 
 1. Click **⬇ Download for Windows** on the title screen (or open
    <https://github.com/Hudmebac/zoomzac/releases/latest/download/ZoomZac-Setup.exe>).
-2. Run `ZoomZac-Setup.exe`.
+2. Run `ZoomZac-Setup.exe` — the download is about 2 MB.
 3. Choose a folder (or keep the one it offers), click **Install**, then
    **Finish**. ZoomZac opens, and from then on a **ZoomZac** shortcut is on the
    Start menu and the desktop.
 
-The installer is per-user by default, so it does not ask for an administrator
-password unless you pick a protected folder such as Program Files. The desktop
-app is built from the same files as the website. The download link always
-points at the `ZoomZac-Setup.exe` of the latest GitHub Release, which the
+There is no bundled browser engine. The installer holds the same four game
+files as the website plus a small launcher (`ZoomZac.exe`). The launcher opens
+the game in its own window with the Microsoft Edge that comes with Windows 10
+and 11 (Chrome if Edge is missing, and the default browser as a last resort),
+so the download stays small. It keeps a browser profile of its own in
+`%LOCALAPPDATA%\ZoomZac`, which holds the career save and leaves the player's
+normal browser profile alone. The installer is per-user by default, so it does
+not ask for an administrator password. The download link always points at the
+`ZoomZac-Setup.exe` of the latest GitHub Release, which the
 `.github/workflows/desktop.yml` workflow builds and publishes on every push to
 `main`. Your career save is kept per copy: the web version and the desktop app
 each have their own save.
@@ -58,37 +63,41 @@ downloaded"*) for a new installer that has no digital signature yet. That
 warning comes from Windows, not from the game, and users can still press *More
 info → Run anyway*. It stops for good once `ZoomZac-Setup.exe` is signed with a
 code-signing certificate. The build is already wired for that: configure a
-certificate as shown under *Sign Setup.exe automatically* and the app and the
-installer are signed automatically, both on your PC and in CI.
+certificate as shown under *Sign Setup.exe automatically* and the launcher and
+the installer are signed automatically, both on your PC and in CI.
 
-## Build the desktop installer
+## Build the Windows installer
 
 Only needed to change the desktop app or to build a release by hand. The
-website itself still needs no build step.
+website itself still needs no build step. The build is a PowerShell script
+plus **Inno Setup 6** (the installer builder); nothing else is needed, because
+the launcher is compiled with the C# compiler that comes with Windows.
 
 ```
-cd desktop
-npm ci
-npm start          # run the desktop app straight from the repo
-npm run dist       # build desktop/dist/ZoomZac-Setup.exe
+winget install --id JRSoftware.InnoSetup -e
+powershell -ExecutionPolicy Bypass -File windows\build.ps1
 ```
 
-`npm run dist` first runs `prepare.mjs`, which copies `index.html`,
-`styles.css`, `game.js` and `favicon.ico` into `desktop/app/`, then runs
-electron-builder (NSIS). The installer lets the player choose the install
-folder, makes Start menu and desktop shortcuts, and installs for the current
-user without an admin prompt.
+`build.ps1` compiles `windows/launcher.cs` into `ZoomZac.exe`, signs it when a
+certificate is set, packs it with `index.html`, `styles.css`, `game.js` and
+`favicon.ico` into the installer using `windows/installer.iss`, signs the
+installer, and writes `windows\dist\ZoomZac-Setup.exe` (about 2 MB). The
+installer lets the player choose the install folder, makes Start menu and
+desktop shortcuts, installs for the current user without an admin prompt, and
+starts the game when it finishes.
 
 | Item | Where |
 | --- | --- |
-| Electron shell (window, external links, single instance) | `desktop/main.js` |
-| Build settings (NSIS, icon, artifact name) | `desktop/package.json` (`build`) |
-| Copy step + signing status line | `desktop/prepare.mjs` |
+| Version (also the release tag `v<version>`) | `windows/version.txt` |
+| Launcher: opens Edge or Chrome as an app window, keeps its own profile | `windows/launcher.cs` |
+| Installer pages, icons, shortcuts, per-user install | `windows/installer.iss` |
+| Build script: launcher, installer, signing | `windows/build.ps1` |
+| Certificate loading and signing | `windows/sign.ps1` |
 | Build, sign and publish on push to `main` | `.github/workflows/desktop.yml` |
 
 ### Sign Setup.exe automatically
 
-The build reads the standard electron-builder variables:
+`windows/sign.ps1` reads:
 
 | Variable | Value |
 | --- | --- |
@@ -105,20 +114,21 @@ one earns reputation as people download the file.
 ```
 $env:CSC_LINK = "C:\certs\zoomzac-codesign.pfx"
 $env:CSC_KEY_PASSWORD = "your-pfx-password"
-cd desktop
-npm run dist
+powershell -ExecutionPolicy Bypass -File windows\build.ps1
 ```
 
 In `cmd.exe` use `set CSC_LINK=...` and `set CSC_KEY_PASSWORD=...` instead.
-`prepare.mjs` prints `Code signing: ON ...` or `Code signing: OFF ...`, and
-electron-builder then signs both the app and `ZoomZac-Setup.exe` and adds a
-timestamp. Check the result with:
+The script prints `Code signing: ON ...` or `Code signing: OFF ...`. With a
+certificate it signs both `ZoomZac.exe` (the launcher) and
+`ZoomZac-Setup.exe` with a SHA-256 digest and a timestamp. Check the result
+with:
 
 ```
-powershell -NoProfile -Command "Get-AuthenticodeSignature desktop\dist\ZoomZac-Setup.exe | Format-List Status, SignerCertificate"
+powershell -NoProfile -Command "Get-AuthenticodeSignature windows\dist\ZoomZac-Setup.exe | Format-List Status, SignerCertificate"
 ```
 
-`Status` should be `Valid`.
+`Status` should be `Valid`. (A throwaway test certificate shows `UnknownError`:
+it signed the file, but Windows does not trust its issuer.)
 
 **GitHub Actions (recommended):** add two repository secrets under
 *Settings → Secrets and variables → Actions*:
@@ -140,7 +150,7 @@ build.
 
 ### Publish a new version
 
-1. Change `version` in `desktop/package.json`.
+1. Change the number in `windows/version.txt`.
 2. Commit and push to `main`.
 3. The workflow builds, signs (when configured), creates release
    `v<version>` (or replaces the asset on it), and
